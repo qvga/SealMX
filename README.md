@@ -1,6 +1,6 @@
 # SealMX
 
-Self-hosted, receive-only mail for one owner. SealMX encrypts incoming messages to two age recipients before acknowledging delivery. The browser unlocks the mailbox with a PRF-capable security key. It decrypts messages, parses MIME and searches previews locally.
+Self-hosted, receive-only mail for one owner. SealMX encrypts incoming messages to one or more age recipients before acknowledging delivery. The browser unlocks the mailbox with a PRF-capable security key. It decrypts messages, parses MIME and searches previews locally.
 
 The [pilot](docs/PILOT.md) uses Go for SMTP, TLS, WebAuthn and filesystem storage. A MoonBit Wasm-GC reader and JavaScript worker handle archives in the browser. Node is only needed during development. The separate MoonBit experiments are documented in [Feasibility](docs/FEASIBILITY.md).
 

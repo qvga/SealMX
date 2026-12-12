@@ -4,19 +4,20 @@ cd "$(dirname "$0")"
 id sealmx >/dev/null 2>&1 || useradd --system --home-dir /var/lib/sealmx --shell /usr/sbin/nologin sealmx
 install -d -m 0755 /usr/local/lib/sealmx
 install -d -m 0750 -g sealmx /etc/sealmx /etc/sealmx/tls
-install -m 0755 sealmx /usr/local/lib/sealmx/sealmx.next
-mv /usr/local/lib/sealmx/sealmx.next /usr/local/lib/sealmx/sealmx
-install -m 0755 cert.sh /usr/local/lib/sealmx/
 if ! test -f /etc/sealmx/config; then
  install -m 0600 config /etc/sealmx/config
 else
- diff <(grep -E '^(MAILBOX|RECOVERY)=' config) <(grep -E '^(MAILBOX|RECOVERY)=' /etc/sealmx/config)
+ # Keep the server's optional archive recipients on upgrades.
+ diff <(grep '^MAILBOX=' config) <(grep '^MAILBOX=' /etc/sealmx/config)
  if grep -q '^SEALMX_DOMAIN=' /etc/sealmx/config; then
    diff <(grep '^SEALMX_DOMAIN=' config) <(grep '^SEALMX_DOMAIN=' /etc/sealmx/config)
  else
    grep '^SEALMX_DOMAIN=' config >> /etc/sealmx/config
  fi
 fi
+install -m 0755 sealmx /usr/local/lib/sealmx/sealmx.next
+mv /usr/local/lib/sealmx/sealmx.next /usr/local/lib/sealmx/sealmx
+install -m 0755 cert.sh /usr/local/lib/sealmx/
 install -m 0644 *.service *.timer /etc/systemd/system/
 systemctl daemon-reload
 systemd-analyze verify sealmx.service sealmx-cert.timer

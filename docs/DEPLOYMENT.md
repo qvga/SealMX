@@ -5,7 +5,7 @@ The included scripts target Linux x86-64, systemd, Caddy and one lowercase DNS n
 ## Provision
 
 1. Follow [Testing](TESTING.md). Use a trusted local machine for keys. Set SEALMX_DOMAIN to your real hostname in your local shell. The reserved example below must be replaced.
-2. Create two independent age identities once. Skip generation if upgrading. Keep offline backups before accepting real mail.
+2. Create a mailbox age identity once, with an optional independent recovery identity. Skip generation if upgrading. Keep offline backups before accepting real mail.
 
 ```sh
 export SEALMX_DOMAIN=mail.example.test
@@ -13,18 +13,25 @@ umask 077
 dir="$HOME/.config/sealmx/$SEALMX_DOMAIN"
 mkdir -p "$dir"
 age-keygen -o "$dir/mailbox.agekey"
-age-keygen -o "$dir/recovery.agekey"
+# Optional recovery identity
+# age-keygen -o "$dir/recovery.agekey"
 ```
 
 3. Configure an A record for the host. Configure an MX on the receiving domain with priority 10 pointing to that hostname as a fully qualified name with a trailing dot. Add AAAA only after verifying IPv6 delivery. The receiver accepts one configured domain with catch-all policy.
 4. Configure Caddy for that hostname with HTTPS and reverse_proxy 127.0.0.1:8080. The certificate timer expects Caddy's Let's Encrypt files under /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/HOST/HOST.crt and HOST.key. Adapt pilot/deploy/cert.sh if the issuer or layout differs. Keep the upstream private.
-5. Run pilot/deploy.sh from the build machine with SEALMX_DOMAIN exported. Only public recipients, the hostname, service files and the binary are transferred. On upgrade the installer checks the recipients and retains the SMTP bind setting. Keep the hostname unchanged for existing credentials. A restart ends active sessions.
-6. Verify systemctl status sealmx and sealmx-cert.timer. Complete [owner setup](PILOT.md). Test synthetic delivery over loopback on port 2525. Verify the encrypted download using both identities offline.
+5. Run pilot/deploy.sh from the build machine with SEALMX_DOMAIN exported. Only public recipients, the hostname, service files and the binary are transferred. On upgrade the installer checks the mailbox recipient and retains the server’s optional recipients and SMTP bind setting. Keep the hostname unchanged for existing credentials. A restart ends active sessions.
+6. Verify systemctl status sealmx and sealmx-cert.timer. Complete [owner setup](PILOT.md). Test synthetic delivery over loopback on port 2525. Verify the encrypted download using each configured identity offline.
 7. For public IPv4 delivery set SMTP_ADDR=0.0.0.0:25 in /etc/sealmx/config, restart sealmx and allow inbound TCP 25 at both host and provider. Verify STARTTLS, external delivery and rejection of other domains. This service does not send outbound mail.
+
+## Archive recipients
+
+MAILBOX is the required public age X25519 recipient used by the browser. RECOVERY accepts one optional legacy recovery recipient. ADDITIONAL_AGE_RECIPIENTS accepts a space-separated list of optional public age X25519 recipients. Each distinct recipient can decrypt new archives independently. The deploy script reads the optional recovery identity when the file exists and accepts ADDITIONAL_AGE_RECIPIENTS from the environment for initial installation.
+
+To change optional recipients on an existing server, edit /etc/sealmx/config and restart the service. Put a list in quotes, for example `ADDITIONAL_AGE_RECIPIENTS="age1… age1…"`. Leave optional settings empty or omit them for mailbox-only delivery. Recipient changes apply to new deliveries. Keep any identities needed to decrypt older archives.
 
 ## Operations
 
-The unprivileged service has the bind capability, 230 MiB cgroup memory ceiling, swap disabled for its cgroup, core limit zero and private state under /var/lib/sealmx. The root certificate timer checks for renewals every six hours. The service reloads certificate files on TLS handshakes. Inspect /etc/sealmx/config for SEALMX_DOMAIN, MAILBOX, RECOVERY, TLS_DIR and SMTP_ADDR. Restart after config changes.
+The unprivileged service has the bind capability, 230 MiB cgroup memory ceiling, swap disabled for its cgroup, core limit zero and private state under /var/lib/sealmx. The root certificate timer checks for renewals every six hours. The service reloads certificate files on TLS handshakes. Inspect /etc/sealmx/config for SEALMX_DOMAIN, MAILBOX, optional RECOVERY and ADDITIONAL_AGE_RECIPIENTS, TLS_DIR and SMTP_ADDR. Restart after config changes.
 
 Monitor growth. Limits include 10 MiB per message, 32 recipients, 24 connections, four per IP, a five-minute connection lifetime, one concurrent DATA processor, 20,000 stored files, approximately 8 GiB mailbox capacity and 2 GiB free disk reserve. Temporary failures may produce duplicates after uncertain commits. Stop the service to pause both mail and web access.
 

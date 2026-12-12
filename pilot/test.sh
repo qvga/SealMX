@@ -11,8 +11,28 @@ trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" ||
 cd "$dir"
 mkdir tls
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=mail.example.test -addext subjectAltName=DNS:mail.example.test -keyout tls/key.pem -out tls/cert.pem 2>/dev/null
-for key in mailbox recovery; do age-keygen -o "$key" 2>/dev/null; done
-export MAILBOX=$(age-keygen -y mailbox) RECOVERY=$(age-keygen -y recovery)
+for key in mailbox recovery additional; do age-keygen -o "$key" 2>/dev/null; done
+export MAILBOX=$(age-keygen -y mailbox) RECOVERY=$(age-keygen -y recovery) ADDITIONAL_AGE_RECIPIENTS=
+# The archive path must work with just the mailbox, as well as with more than
+# two recipients. Every configured identity must independently decrypt it.
+RECOVERY= ADDITIONAL_AGE_RECIPIENTS= "$base/sealmx" check > single.age
+age -d -i mailbox single.age > single.tar.zst
+if age -d -i recovery single.age >/dev/null 2>&1; then
+ echo "Unexpected recovery access to single-recipient archive" >&2
+ exit 1
+fi
+ADDITIONAL_AGE_RECIPIENTS="$(age-keygen -y additional) $MAILBOX" "$base/sealmx" check > multiple.age
+for key in mailbox recovery additional; do
+ age -d -i "$key" multiple.age | cmp - single.tar.zst
+done
+if MAILBOX= "$base/sealmx" check >/dev/null 2>&1; then
+ echo "Missing mailbox recipient was accepted" >&2
+ exit 1
+fi
+if ADDITIONAL_AGE_RECIPIENTS=invalid "$base/sealmx" check >/dev/null 2>&1; then
+ echo "Invalid additional recipient was accepted" >&2
+ exit 1
+fi
 export SMTP_ADDR=127.0.0.1:2525
 start(){
  "$base/sealmx" &

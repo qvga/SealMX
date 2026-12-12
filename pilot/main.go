@@ -168,20 +168,41 @@ func commit(dir, name string, replace bool, write func(io.Writer) error, syncFil
 	}
 	return syncFile(d)
 }
+
+// Keep the mailbox recipient first. First-use setup encrypts its proof to it alone.
+func archiveRecipients(mailbox, recovery, additional string) ([]age.Recipient, error) {
+	primary, err := age.ParseX25519Recipient(mailbox)
+	if err != nil {
+		return nil, errors.New("MAILBOX must be a public age X25519 recipient")
+	}
+	result := []age.Recipient{primary}
+	seen := map[string]bool{primary.String(): true}
+	values := strings.Fields(additional)
+	if recovery != "" {
+		values = append([]string{recovery}, values...)
+	}
+	for _, value := range values {
+		recipient, err := age.ParseX25519Recipient(value)
+		if err != nil {
+			return nil, errors.New("RECOVERY and ADDITIONAL_AGE_RECIPIENTS must contain only public age X25519 recipients")
+		}
+		if !seen[recipient.String()] {
+			seen[recipient.String()] = true
+			result = append(result, recipient)
+		}
+	}
+	return result, nil
+}
+
 func main() {
 	if !validDomain(domain) {
 		log.Fatal("SEALMX_DOMAIN must be a lowercase DNS hostname")
 	}
 
-	for _, k := range []string{"MAILBOX", "RECOVERY"} {
-		pub, err := age.ParseX25519Recipient(os.Getenv(k))
-		if err != nil {
-			log.Fatal("Missing or invalid recipient")
-		}
-		recipients = append(recipients, pub)
-	}
-	if os.Getenv("MAILBOX") == os.Getenv("RECOVERY") {
-		log.Fatal("Require two distinct recipients")
+	var err error
+	recipients, err = archiveRecipients(os.Getenv("MAILBOX"), os.Getenv("RECOVERY"), os.Getenv("ADDITIONAL_AGE_RECIPIENTS"))
+	if err != nil {
+		log.Fatal(err)
 	}
 	if err := os.MkdirAll("mail", 0700); err != nil {
 		log.Fatal(err)
