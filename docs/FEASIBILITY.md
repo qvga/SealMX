@@ -20,11 +20,11 @@ No independent audit was established for Moonseal or its transitive cryptography
 
 ## D · SMTP
 
-Python smtplib verified a disposable certificate and upgraded with STARTTLS. Moonmail delivered one sender, two recipients and exact raw DATA. The test asserts an empty outgoing queue before commit. The client saw 250 on success, 451 for all four injected failures and a no-replace collision, and disconnects at all five crash points. Directory sync failure leaves a potentially delivered file. The asynchronous server TLS entry point is explicitly marked internal for testing. Public ingress is blocked.
+Python smtplib verified a disposable certificate and upgraded with STARTTLS. Moonmail delivered one sender, two recipients and exact raw DATA. The test asserts an empty outgoing queue before commit. The client saw 250 on success, 451 for all four injected failures and a no-replace collision, and disconnects at all five crash points. Directory sync failure leaves a potentially delivered file. The asynchronous server TLS entry point is explicitly marked internal for testing. This testing-only entry point is excluded from the pilot.
 
 ## E and F · WebAuthn
 
-Two virtual USB authenticators independently recovered the same mailbox after reload. A third without PRF was refused. SimpleWebAuthn verified registration and assertion, including required user verification, expected challenge, origin and RP ID. Wrong origin, RP ID and challenge were rejected. The harness expires challenges after 120 seconds. Only the development harness uses Node. A deployable native verifier remains unresolved. See [wrapping and trust limits](SECURITY.md).
+Two virtual USB authenticators independently recovered the same mailbox after reload. A third without PRF was refused. SimpleWebAuthn verified registration and assertion, including required user verification, expected challenge, origin and RP ID. Wrong origin, RP ID and challenge were rejected. The harness expires challenges after 120 seconds. Only the development harness uses Node. The later pilot uses go-webauthn. The [pilot wrap](SECURITY.md) is distinct from this experimental format.
 
 ## Research references
 

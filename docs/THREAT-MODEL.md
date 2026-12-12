@@ -1,4 +1,4 @@
-# Threat model before implementation
+# Threat model for the pilot
 
 One owner receives untrusted mail. Protect message content, SMTP envelope, local index, mailbox identity, recovery material and session authority. The receiver necessarily sees plaintext in memory. An active host compromise can observe future deliveries, substitute recipients, delete records or serve a modified client. A passive copy of a correctly encrypted archive should reveal sizes, timing and file counts only. Protect configuration, backups and logs separately.
 

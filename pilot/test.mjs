@@ -1,8 +1,36 @@
 import https from "node:https";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+// Exclusively runs inside the disposable fixture directory created by test.sh.
+assert.ok(
+  process.env.SEALMX_TEST_BINARY &&
+    process.env.SEALMX_DOMAIN === "mail.example.test",
+);
+let backend;
+async function startBackend() {
+  backend = spawn(process.env.SEALMX_TEST_BINARY, [], { stdio: "inherit" });
+  for (let n = 0; n < 100; n++) {
+    if (backend.exitCode !== null) throw Error("test backend stopped");
+    try {
+      await fetch("http://127.0.0.1:8080/");
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  }
+  throw Error("test backend timed out");
+}
+async function stopBackend() {
+  if (backend?.exitCode === null) {
+    const done = once(backend, "exit");
+    backend.kill();
+    await done;
+  }
+}
 const server = https.createServer(
   { key: readFileSync("tls/key.pem"), cert: readFileSync("tls/cert.pem") },
   (req, res) => {
@@ -27,10 +55,12 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME || "/usr/bin/google-chrome",
   args: [
     "--no-proxy-server",
-    "--host-resolver-rules=MAP mail.example.test 127.0.0.1:" + server.address().port,
+    "--host-resolver-rules=MAP mail.example.test 127.0.0.1:" +
+      server.address().port,
   ],
 });
 try {
+  await startBackend();
   const page = await browser.newPage({ ignoreHTTPSErrors: true });
   page.setDefaultTimeout(9000);
   page.on("console", (m) => console.log(m.text()));
@@ -40,17 +70,26 @@ try {
   });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      ctap2Version: "ctap2_1",
-      transport: "usb",
-      hasUserVerification: true,
-      isUserVerified: true,
-      hasPrf: true,
-      automaticPresenceSimulation: true,
-    },
-  });
+  const add = async (hasPrf = true) =>
+    (
+      await cdp.send("WebAuthn.addVirtualAuthenticator", {
+        options: {
+          protocol: "ctap2",
+          ctap2Version: "ctap2_1",
+          transport: "usb",
+          hasUserVerification: true,
+          isUserVerified: true,
+          hasPrf,
+          automaticPresenceSimulation: true,
+        },
+      })
+    ).authenticatorId;
+  const first = await add();
+  const presence = (authenticatorId, enabled) =>
+    cdp.send("WebAuthn.setAutomaticPresenceSimulation", {
+      authenticatorId,
+      enabled,
+    });
   // Simulate a setup page left open through a restart.
   await page.route(
     "**/api/state",
@@ -81,6 +120,15 @@ try {
   await page.locator("#key").setInputFiles("mailbox");
   await page.locator("#enter").click();
   await page.getByText("Unlock with security key").waitFor();
+  await stopBackend();
+  const original = JSON.parse(readFileSync("owner.json", "utf8"));
+  const { Key, Wrap } = original.Keys[0];
+  writeFileSync(
+    "owner.json",
+    JSON.stringify({ Key, Wrap, Recipient: original.Recipient }),
+  );
+  await startBackend();
+  await page.reload();
   await page.locator("#enter").click();
   await page.locator("#list button").first().click();
   await page.locator("#subject").getByText("Pilot delivery").waitFor();
@@ -201,8 +249,83 @@ try {
   await page.locator('[data-folder="All mail"]').click();
   await action("refresh");
   assert.equal(await page.locator(".preview").count(), 1);
-  await page.locator("#lock").click();
-  await page.locator("#gate").waitFor();
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const begin = async (label) => {
+    await click("Add security key");
+    await page.getByLabel("Key name").fill(label);
+    await click("Verify current key");
+    await page.getByText("Register new key", { exact: true }).waitFor();
+    await presence(first, false);
+  };
+  await click("Settings");
+  await page.getByText("Original key", { exact: false }).first().waitFor();
+  await begin("Unsupported");
+  const bad = await add(false);
+  await click("Register new key");
+  await page
+    .getByText("This security key does not support WebAuthn PRF.")
+    .waitFor();
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", {
+    authenticatorId: bad,
+  });
+  await presence(first, true);
+  await click("Back to keys");
+  const devices = [];
+  for (const name of ["Spare", "Travel"]) {
+    await begin(name);
+    const device = await add();
+    devices.push(device);
+    await click("Register new key");
+    await page.getByText(name, { exact: true }).waitFor();
+    await presence(device, false);
+    await presence(first, true);
+  }
+  assert.equal(JSON.parse(readFileSync("owner.json")).Keys.length, 3);
+  await page
+    .locator(".credential")
+    .filter({ hasText: "Spare" })
+    .getByText("Rename")
+    .click();
+  await page.getByLabel("Key name").fill("Backup");
+  await click("Verify and rename");
+  await page.getByText("Backup", { exact: true }).waitFor();
+  await click("Close");
+  await click("Lock");
+  await page.getByText("Unlock with security key").waitFor();
+  await stopBackend();
+  await startBackend();
+  await presence(first, false);
+  for (const key of [...devices, first]) {
+    await presence(key, true);
+    await page.reload();
+    await page.locator("#enter").click();
+    await page.locator(".preview").first().click();
+    await page.locator("#source:enabled").waitFor();
+    assert.match(await page.locator("#body").textContent(), /synthetic-proof/);
+    if (key === first) {
+      await click("Settings");
+      await page
+        .locator(".credential")
+        .filter({ hasText: "Travel" })
+        .getByText("Remove")
+        .click();
+      await click("Verify and remove");
+      await page.getByText("Add security key").waitFor();
+      assert.equal(await page.locator(".credential").count(), 2);
+      await click("Close");
+    }
+    await click("Lock");
+    await page.getByText("Unlock with security key").waitFor();
+    await presence(key, false);
+  }
+  const saved = JSON.parse(readFileSync("owner.json"));
+  assert.equal(saved.Keys.length, 2);
+  assert.equal(saved.Keys[0].Wrap, Wrap);
+  assert.notEqual(saved.Keys[1].Wrap, Wrap);
+  console.log(
+    "Legacy migration, unsupported PRF, three independent unlocks, rename and removal passed",
+  );
   console.log("Registration, reload, login, Wasm, MIME and lock passed");
 } catch (e) {
   console.error(
@@ -210,6 +333,7 @@ try {
   );
   throw e;
 } finally {
+  await stopBackend();
   await browser.close();
   server.close();
 }

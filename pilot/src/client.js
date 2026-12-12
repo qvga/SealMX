@@ -23,6 +23,8 @@ async function api(path, body = null) {
     throw Error(
       "Mailbox changed on another device. Refresh before trying again.",
     );
+  if (r.status === 400 && path === "keys/start")
+    throw Error("Choose a different key name or refresh the key list.");
   if (r.status === 429)
     throw Error("Too many attempts. Wait one minute and retry.");
   if (!r.ok) {
@@ -61,6 +63,8 @@ let state,
   selected,
   epoch = 0;
 async function start() {
+  document.title = "SealMX · " + location.hostname;
+  document.querySelector(".domain").textContent = location.hostname;
   state = await api("state");
   el("key").hidden = !state.setup;
   text("title", state.setup ? "Set up your inbox" : "Mailbox locked");
@@ -98,59 +102,10 @@ async function open() {
     d.addIdentity(secret);
     const proof = await d.decrypt(Uint8Array.fromBase64(state.setup), "text");
     const reg = await api("register", proof);
-    const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(
-      reg.publicKey,
-    );
-    publicKey.extensions = { prf: {} };
-    const c = await navigator.credentials.create({ publicKey });
-    if (!c.getClientExtensionResults().prf?.enabled)
-      throw Error("This security key does not support WebAuthn PRF.");
-    options = await api("enroll", wire(c, true));
+    options = await register(reg, "");
   } else options = await api("login");
-  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(
-    options.publicKey,
-  );
-  const salt = await crypto.subtle.digest(
-    "SHA-256",
-    enc("SealMX mail.example.test v1 " + state.recipient),
-  );
-  publicKey.extensions = { prf: { eval: { first: salt } } };
-  const c = await navigator.credentials.get({ publicKey });
-  const result = c.getClientExtensionResults().prf?.results?.first;
-  check(result);
-  const base = await crypto.subtle.importKey("raw", result, "HKDF", false, [
-    "deriveKey",
-  ]);
-  new Uint8Array(result).fill(0);
-  const key = await crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt, info: enc("SealMX identity v1") },
-    base,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
-  const reply = await api("assert", wire(c));
-  const iv = secret
-    ? crypto.getRandomValues(new Uint8Array(12))
-    : un(reply).slice(0, 12);
-  const params = {
-    name: "AES-GCM",
-    iv,
-    additionalData: enc(
-      JSON.stringify([1, location.origin, c.id, state.recipient]),
-    ),
-  };
-  const wrapped = secret
-    ? new Uint8Array(await crypto.subtle.encrypt(params, key, enc(secret)))
-    : un(reply).slice(12);
-  const plain = new Uint8Array(
-    await crypto.subtle.decrypt(params, key, wrapped),
-  );
-  const recovered = dec(plain);
-  plain.fill(0);
-  check((await identityToRecipient(recovered)) === state.recipient);
+  const recovered = await unwrap(options, secret, "");
   if (secret) {
-    await api("activate", b64([...iv, ...wrapped]));
     location.reload();
     return;
   }
@@ -626,6 +581,9 @@ el("source").onclick = () => {
 };
 el("settings").onclick = () => {
   dialog("Settings");
+  const keys = create("section", null, "key-settings");
+  panel.append(keys);
+  showKeys(keys);
   const theme = create("select");
   theme.setAttribute("aria-label", "Appearance");
   for (const option of ["System", "Light", "Dark"])
@@ -644,6 +602,7 @@ el("settings").onclick = () => {
       "J / K · Next / previous message\nS · Star or unstar\n/ · Search loaded mail\nDelete · Move to Trash\nEsc · Back to list",
     ),
     create("p", "The mailbox locks 14 minutes after you unlock it."),
+    document.querySelector(".legal").cloneNode(true),
   );
 };
 function appearance() {
@@ -739,3 +698,198 @@ el("enter").onclick = async () => {
   }
 };
 start().catch(problem);
+
+async function register(reg, prefix) {
+  const publicKey = PublicKeyCredential.parseCreationOptionsFromJSON(
+    reg.publicKey,
+  );
+  publicKey.extensions = { prf: {} };
+  const c = await navigator.credentials.create({ publicKey });
+  if (!c.getClientExtensionResults().prf?.enabled)
+    throw Error("This security key does not support WebAuthn PRF.");
+  return api(prefix + "enroll", wire(c, true));
+}
+async function unwrap(options, secret, prefix) {
+  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(
+    options.publicKey,
+  );
+  const salt = await crypto.subtle.digest(
+    "SHA-256",
+    enc("SealMX " + location.hostname + " v1 " + state.recipient),
+  );
+  publicKey.extensions = { prf: { eval: { first: salt } } };
+  const c = await navigator.credentials.get({ publicKey });
+  const result = c.getClientExtensionResults().prf?.results?.first;
+  check(result);
+  const base = await crypto.subtle.importKey("raw", result, "HKDF", false, [
+    "deriveKey",
+  ]);
+  new Uint8Array(result).fill(0);
+  const key = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt, info: enc("SealMX identity v1") },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const reply = await api(prefix + "assert", wire(c));
+  const iv = secret
+    ? crypto.getRandomValues(new Uint8Array(12))
+    : un(reply).slice(0, 12);
+  const params = {
+    name: "AES-GCM",
+    iv,
+    additionalData: enc(
+      JSON.stringify([1, location.origin, c.id, state.recipient]),
+    ),
+  };
+  const wrapped = secret
+    ? new Uint8Array(await crypto.subtle.encrypt(params, key, enc(secret)))
+    : un(reply).slice(12);
+  const plain = new Uint8Array(
+    await crypto.subtle.decrypt(params, key, wrapped),
+  );
+  const recovered = dec(plain);
+  plain.fill(0);
+  check((await identityToRecipient(recovered)) === state.recipient);
+  if (secret) {
+    await api(prefix + "activate", b64([...iv, ...wrapped]));
+  }
+  return recovered;
+}
+
+async function showKeys(box) {
+  box.replaceChildren(create("p", "Loading security keys…"));
+  try {
+    const keys = await api("keys");
+    if (!box.isConnected) return;
+    box.replaceChildren(create("h3", "Security keys"));
+    for (const key of keys) {
+      const item = create("div", null, "credential");
+      const heading = create("strong", key.label);
+      heading.prepend(icon("key"));
+      if (key.current) heading.append(create("small", "Current"));
+      const date = (value) =>
+        value ? new Date(value).toLocaleDateString() : "Unknown";
+      const actions = create("div", null, "key-actions");
+      actions.append(button("Rename", () => editKey(box, "rename", key)));
+      if (!key.current)
+        actions.append(
+          button("Remove", () => editKey(box, "remove", key), "danger"),
+        );
+      item.append(
+        heading,
+        create(
+          "p",
+          "Added " + date(key.created) + " · Last used " + date(key.used),
+        ),
+        actions,
+      );
+      box.append(item);
+    }
+    if (keys.length < 16)
+      box.append(
+        button("Add security key", () => editKey(box, "add"), "primary"),
+      );
+  } catch {
+    box.replaceChildren(create("p", "Unlock again to manage security keys."));
+  }
+}
+function editKey(box, action, target) {
+  const add = action === "add",
+    remove = action === "remove";
+  const title = add
+    ? "Add security key"
+    : remove
+      ? "Remove security key?"
+      : "Rename security key";
+  const prompt = create(
+    "p",
+    remove
+      ? "Remove “" +
+          target.label +
+          "” and end its sessions? This cannot revoke previously copied keys."
+      : "Choose a unique name. This label is stored on the server.",
+  );
+  const input = create("input");
+  input.maxLength = 48;
+  input.value = target?.label || "";
+  input.placeholder = "Key name";
+  input.setAttribute("aria-label", "Key name");
+  const status = create(
+    "p",
+    "Verify with the key you used to unlock this mailbox.",
+  );
+  status.setAttribute("role", "status");
+  const controls = create("div", null, "actions");
+  const cancel = button("Cancel", () => showKeys(box));
+  const proceed = button(
+    remove
+      ? "Verify and remove"
+      : add
+        ? "Verify current key"
+        : "Verify and rename",
+    async () => {
+      if (!remove && !input.value.trim()) {
+        input.focus();
+        return;
+      }
+      proceed.disabled = cancel.disabled = input.disabled = true;
+      try {
+        const options = await api("keys/start", {
+          action,
+          target: target?.id,
+          label: input.value.trim(),
+        });
+        const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(
+          options.publicKey,
+        );
+        const existing = await navigator.credentials.get({ publicKey });
+        if (!box.isConnected || !modal.open || !identity) return;
+        const registration = await api("keys/verify", wire(existing));
+        if (!add) {
+          await showKeys(box);
+          return;
+        }
+        status.textContent =
+          "Disconnect the current key. Insert the new key and approve both prompts to register and test it.";
+        cancel.disabled = false;
+        const enroll = button(
+          "Register new key",
+          async () => {
+            enroll.disabled = cancel.disabled = true;
+            try {
+              const opts = await register(registration, "keys/");
+              if (!box.isConnected || !identity || !modal.open) return;
+              status.textContent = "Verify the new key to finish setup.";
+              await unwrap(opts, identity, "keys/");
+              await showKeys(box);
+            } catch (e) {
+              fail(e);
+            }
+          },
+          "primary",
+        );
+        controls.replaceChildren(cancel, enroll);
+        enroll.focus();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    remove ? "danger" : "primary",
+  );
+  function fail(e) {
+    status.textContent =
+      e.name === "InvalidStateError"
+        ? "This key is already registered."
+        : e.name === "NotAllowedError"
+          ? "Verification canceled or timed out."
+          : e.message;
+    controls.replaceChildren(button("Back to keys", () => showKeys(box)));
+  }
+  box.replaceChildren(create("h3", title), prompt);
+  if (!remove) box.append(input);
+  controls.append(cancel, proceed);
+  box.append(status, controls);
+  if (!remove) input.focus();
+}

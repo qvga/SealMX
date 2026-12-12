@@ -9,3 +9,5 @@ import {
   "moonbitstack/moonseal@0.2.2",
   "moonbitstack/moonzip@0.5.0",
 }
+
+license = "AGPL-3.0-only"

@@ -6,3 +6,14 @@ node_modules/
 pilot/web/*.js
 pilot/web/*.wasm
 pilot/sealmx
+
+.openidea/
+.impeccable/
+*.agekey
+*.age
+*.pem
+.env
+.env.*
+owner.json
+pilot/web/source.tar.gz
+pilot/web/notices.txt

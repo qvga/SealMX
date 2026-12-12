@@ -1,18 +1,12 @@
-# Implementation status · 2026-12-12
+# Implementation status
 
-See [the deployed pilot](PILOT.md) for the current mail.example.test implementation, operating limits and verification. The original feasibility notes below describe the separate probes.
+The active implementation is the single-owner Go and MoonBit [pilot](PILOT.md). The [original specification](SPECIFICATION.md) is a preserved design input and ends mid-sentence. The earlier experiments in native/, browser/ and tests/ are separate from the deployed program. See [decisions](adr/0002-pilot.md) for the approved language exception.
 
-## Original feasibility checkpoint
+| Area | Implemented | Outstanding |
+| --- | --- | --- |
+| Ingress | One domain, catch-all, opportunistic STARTTLS, SMTP envelope, raw message preservation, durable age archives | Domain and recipient allowlists, more abuse controls, full protocol matrix |
+| Identity | Local provisioning, two archive recipients, multiple PRF credentials, rename and removal, session expiry | Guided recovery and key rotation, wider hardware and browser testing |
+| Inbox | Plain text, attachment and archive downloads, source viewer, encrypted read/star/Trash state, local preview search | Full-text indexing, large mailbox pagination, safe HTML rendering |
+| Operations | Linux systemd, Caddy, public source offer, resource limits and fixture tests | Independent audit, power-loss and restore drills, sustained load tests, isolated frontend |
 
-**Feasibility checkpoint, release blocked.** The supplied specification ends mid-sentence after “Do not overwrite existing”. It is preserved unchanged. The owner waived the real ARM64 run.
-
-| Experiment | Demonstrated | Remaining |
-|---|---|---|
-| A | x86-64 loopback HTTP concurrency, timed shutdown, TLS and Linux storage | Signal drain, system resource budget and power failure testing |
-| B | Wasm-GC archive fixture in Chrome | Standards-compliant Zstandard checksums, hostile input coverage and client resource bounds |
-| C | Two X25519 recipients and independent age implementations | Library security assessment and full backend matrix |
-| D | Real STARTTLS exchange, envelope subset, DATA gating, failures and crashes | Supported production TLS, full envelope, protocol restrictions and load tests |
-| E | Two virtual keys and user-confirmed two physical YubiKeys unlocked after reload | Physical run ended with a registration-count assertion after successful unlocks. Harness fix verified virtually only |
-| F | Development verifier and negative origin tests | Production-native integration, persistent ownership and session lifecycle |
-
-Next resolve the TLS, Zstandard, cryptographic assurance and native verifier decisions. Keep public listeners disabled. Production provisioning, mailbox storage and listing, authenticated API, MIME rendering, search and state synchronization, administration, recovery and deployment are unimplemented. See [evidence](FEASIBILITY.md) and [test procedure](TESTING.md).
+The verified deployment platform is Linux x86-64. ARM64 execution was waived. The operator confirmed external delivery and initial credential enrollment. Multi-key pilot coverage uses virtual authenticators. The two physical-key experiment used a different development harness. See [Testing](TESTING.md).

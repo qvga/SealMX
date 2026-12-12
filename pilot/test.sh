@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 base=$PWD
+export SEALMX_DOMAIN=mail.example.test
 go vet ./...
 go test ./...
 node format.test.mjs
@@ -21,8 +22,8 @@ start(){
 }
 start
 python3 "$base/smtp_test.py"
-node "$base/test.mjs" enroll
 kill "$pid";wait "$pid";pid=
+SEALMX_TEST_BINARY="$base/sealmx" node "$base/test.mjs"
 start
 test -s owner.json
 python3 "$base/load.py" "$pid"

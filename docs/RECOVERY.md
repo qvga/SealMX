@@ -1,9 +1,16 @@
-# Recovery boundaries
+# Backup and recovery
 
-See [the deployed pilot](PILOT.md) for the current mail.example.test implementation, operating limits and verification. The original feasibility notes below describe the separate probes.
+Keep independent secure offline copies of mailbox.agekey and recovery.agekey. Both are unencrypted identities capable of recovering message archives. Store them separately from the receiver. Enroll a spare security key and periodically test it.
 
-## Original feasibility checkpoint
+Back up /var/lib/sealmx/mail, owner.json and mailbox.age together with /etc/sealmx/config. Treat these as sensitive. The recovery recipient can decrypt message archives. Only the mailbox identity decrypts synchronized state and proves ownership during provisioning.
 
-The tests intentionally discard all recovery material. A failed physical test must be restarted with fresh disposable credentials. Never use the test mailbox to store mail.
+Verify a downloaded archive on a trusted offline machine. The following lists members without extracting arbitrary paths
 
-For the product, generate a separate offline age identity on a trusted device. Configure only its public recipient for ingress. Test decryption of a sample backup offline before relying on it. Inventory historical recipient generations before rotation. Restore immutable ciphertext and encrypted state from independent backups, preserve uncertain commits and reconcile duplicates before restarting delivery. A replacement security key alone cannot decrypt an old wrap. Recovery tooling and the restore drill are pending.
+```sh
+set -o pipefail
+age -d -i /offline/recovery.agekey message.tar.zst.age | zstd -dc | tar -tf -
+```
+
+Check the complete pipeline exit status. Expected regular members are message.eml and envelope.json. Use an isolated directory and a trusted reader for further inspection.
+
+If a credential is lost, unlock with a spare and remove the lost key. If all authenticators are lost but the mailbox identity survives, the administrator can stop the service, preserve the complete state, move owner.json aside securely, restart and repeat first-use provisioning. Restrict HTTP access during the reset. This resets all credentials. Preserve mail and mailbox.age. Recovery-only access cannot reconstruct a lost mailbox identity. No automated rotation or full disaster-recovery drill has been completed.

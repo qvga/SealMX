@@ -28,7 +28,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const domain = "mail.example.test"
+var domain = os.Getenv("SEALMX_DOMAIN")
+
 const limit = 10 << 20
 
 var recipients []age.Recipient
@@ -168,6 +169,10 @@ func commit(dir, name string, replace bool, write func(io.Writer) error, syncFil
 	return syncFile(d)
 }
 func main() {
+	if !validDomain(domain) {
+		log.Fatal("SEALMX_DOMAIN must be a lowercase DNS hostname")
+	}
+
 	for _, k := range []string{"MAILBOX", "RECOVERY"} {
 		pub, err := age.ParseX25519Recipient(os.Getenv(k))
 		if err != nil {
@@ -236,4 +241,21 @@ func main() {
 	defer cancel()
 	server.Shutdown(deadline)
 	web.Shutdown(deadline)
+}
+
+func validDomain(host string) bool {
+	if len(host) > 253 || !strings.Contains(host, ".") || net.ParseIP(host) != nil {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, ch := range label {
+			if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

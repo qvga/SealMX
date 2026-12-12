@@ -1,0 +1,7 @@
+# Third-party software
+
+SealMX’s original code uses AGPL-3.0-only. Upstream components retain their respective copyrights and licenses. No ownership of upstream code is asserted.
+
+The build assembles third-party license texts from the installed dependencies and includes them at /notices.txt and in the source download. The exact Go modules and checksums are recorded in [go.mod](pilot/go.mod) and [go.sum](pilot/go.sum). The browser bundles use age-encryption, Noble, Scure, PostalMime and fzstd from [package-lock.json](package-lock.json). The Wasm reader uses MoonBit core, Moonzip and Mooncrypt. MoonBit dependencies are declared in [moon.mod](moon.mod).
+
+Development-only tools and the separate feasibility probes have additional dependencies. Consult the corresponding upstream packages for their licenses when redistributing those artifacts. Do not remove upstream attribution from distributions.

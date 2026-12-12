@@ -1,18 +1,24 @@
 # SealMX
 
-Receive-only email with encryption at ingress and local browser decryption.
+Self-hosted, receive-only mail for one owner. SealMX encrypts incoming messages to two age recipients before acknowledging delivery. The browser unlocks the mailbox with a PRF-capable security key. It decrypts messages, parses MIME and searches previews locally.
 
-The owner-approved [mail.example.test pilot](docs/PILOT.md) is in `pilot/`. It uses a Go backend and MoonBit Wasm-GC archive reader. The public website runs behind Caddy. External SMTP delivery still requires independent confirmation.
+The [pilot](docs/PILOT.md) uses Go for SMTP, TLS, WebAuthn and filesystem storage. A MoonBit Wasm-GC reader and JavaScript worker handle archives in the browser. Node is only needed during development. The separate MoonBit experiments are documented in [Feasibility](docs/FEASIBILITY.md).
 
-The separate `native/`, `browser/` and `tests/` packages are **feasibility experiments only**. Never expose their listeners or use these fixtures for real mail. The native probe accepts one fixed transaction and exits. The Chrome harness uses a disposable browser profile.
+**Pilot software.** Review [security boundaries](docs/SECURITY.md) and [limitations](docs/IMPLEMENTATION-STATUS.md) before accepting mail. There is no sending, relay, IMAP or password login.
 
-With the prerequisites in [Testing](docs/TESTING.md), run
+## Build and test
+
+Install the [prerequisites](docs/TESTING.md), then run from the project root
 
 ```sh
 npm ci
+pilot/build.sh
+pilot/test.sh
 tests/run.sh
 ```
 
-For an interactive test with two security keys, run `node tests/browser.mjs --physical` after the build. Approve only the disposable localhost credential prompts. The test requests non-discoverable credentials. Authenticator behavior varies.
+[Deploy](docs/DEPLOYMENT.md) · [Use the inbox](docs/PILOT.md) · [Recover mail](docs/RECOVERY.md) · [Architecture](docs/ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md)
 
-See [status](docs/IMPLEMENTATION-STATUS.md), [evidence](docs/FEASIBILITY.md), [architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT-MODEL.md) and [original specification](docs/SPECIFICATION.md).
+## License
+
+Copyright 2026 SealMX contributors. Original SealMX code is licensed under the [GNU Affero General Public License, version 3 only](LICENSE), SPDX identifier AGPL-3.0-only. The pilot offers its matching source at /source.tar.gz and its [third-party license notices](THIRD_PARTY.md) at /notices.txt. Keep these links available in network deployments and include changes and build instructions in the source offer.

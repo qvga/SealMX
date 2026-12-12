@@ -1,13 +1,17 @@
-# Security limits
+# Security boundaries
 
-See [the deployed pilot](PILOT.md) for the current mail.example.test implementation, operating limits and verification. The original feasibility notes below describe the separate probes.
+Read the [threat model](THREAT-MODEL.md). First use requires proof of possession of the mailbox identity. The browser decrypts a server-generated random token, refreshed on restart, and returns only the token. Never use the recovery key for browser enrollment. An actively compromised server can serve altered JavaScript and capture secrets.
 
-## Original feasibility checkpoint
+## Credential storage and authorization
 
-Only synthetic data is supported. Never reuse the fixture identity. The physical experiment creates credentials for localhost in a temporary profile. Use test keys. No hardware attestation is requested. Enter PINs only into the native browser prompt. Closing the test deletes its browser context. Authenticator-side records may remain.
+The server stores a version 2 owner record with a public mailbox recipient and up to 16 credential slots. Each has a verified public credential, a wrapped copy of the same identity, a plaintext label and creation and last-use times. A legacy single credential is loaded as Original key. Its original creation time is unknown. Its wrap is preserved when a successful login writes the upgraded record.
 
-## Experimental wrapping format
+A key change requires an open session and a new user-verified assertion by the current key. Each step consumes a one-use challenge or pending authorization with a three-minute upper bound. New credentials exclude existing IDs. Only the provisional new credential can sign its test assertion. The browser checks PRF support and a local authenticated wrap round trip before requesting activation. The server can check wrap structure but cannot independently verify its plaintext. The old credential stays usable. Removal invalidates sessions using that key and pending logins. Current-key removal is prohibited.
 
-Each provisional public credential ID indexes a local JSON record. Binary fields use unpadded base64url. The random 32-byte salt is both the stable WebAuthn PRF input and HKDF-SHA256 salt. The first PRF output is HKDF input material. Info is UTF-8 of `SealMX probe v1 identity`. The 256-bit result is a nonextractable AES-GCM key. A fresh 12-byte IV accompanies each wrap. AAD is UTF-8 of JSON.stringify applied to [1, location.origin, credential ID, age recipient]. Plaintext is the UTF-8 age identity. Web Crypto appends the 128-bit tag. The separately encrypted test message is age ciphertext.
+The WebAuthn RP ID, SMTP domain and expected HTTPS host use SEALMX_DOMAIN. Changing the hostname breaks existing WebAuthn bindings. Authenticated sessions expire after 15 minutes. The browser locks at 14 minutes. Only explicitly allowed assertion fields are transmitted. No attestation policy establishes a particular hardware model.
 
-Each assertion uses a fresh 32-byte challenge and required user verification. The local client explicitly selects response fields. It compares the recovered recipient and decrypts a test message after reload. Test records are provisional throughout. Activation, session expiry, server-side wrapped storage and a persistent replay cache remain unimplemented. Reload discards the original JS context. Strings and browser internals cannot be guaranteed to be erased. The virtual test instruments PRF outputs in test memory only.
+## Wrap format
+
+For v1 the stable PRF input is SHA-256 of UTF-8 concatenation of "SealMX ", the lowercase hostname, " v1 " and the mailbox recipient. The authenticator derives a credential-specific result. Use that result as HKDF-SHA256 input, the same digest as salt and UTF-8 "SealMX identity v1" as info. The 256-bit result is a nonextractable AES-GCM key. AAD is UTF-8 JSON.stringify([1, location.origin, credential ID, recipient]). The credential ID uses unpadded base64url. The unpadded base64url wrap contains a fresh 12-byte IV, encrypted UTF-8 identity and 16-byte tag. Authentication challenges remain independent of this stable input.
+
+The browser cannot guarantee erasure of JS strings or secrets copied outside the page. A stolen session may access ciphertext and request deletion. Keep backups. For disclosure guidance see [SECURITY.md](../SECURITY.md).

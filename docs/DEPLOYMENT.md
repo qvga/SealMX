@@ -1,9 +1,31 @@
-# Deployment gate
+# Deploy the pilot
 
-See [the deployed pilot](PILOT.md) for the current mail.example.test implementation, operating limits and verification. The original feasibility notes below describe the separate probes.
+The included scripts target Linux x86-64, systemd, Caddy and one lowercase DNS name shared by HTTPS and SMTP. The SSH alias sealmx must resolve to your host and support noninteractive sudo. The installer writes system units and replaces /usr/local/lib/sealmx/sealmx. Inspect the scripts and back up existing state before upgrading. No domain is compiled into the binary.
 
-## Original feasibility checkpoint
+## Provision
 
-No production release exists. Run only on a development machine with loopback networking. Keep public ports closed. The SMTP fixture uses a short-lived self-signed certificate and a testing-only TLS API. The browser test intercepts requests in a disposable profile. Node is a development dependency.
+1. Follow [Testing](TESTING.md). Use a trusted local machine for keys. Set SEALMX_DOMAIN to your real hostname in your local shell. The reserved example below must be replaced.
+2. Create two independent age identities once. Skip generation if upgrading. Keep offline backups before accepting real mail.
 
-Release requires supported TLS and verification adapters, configured recipient checks, storage quotas, resource testing, session protection, backup drills, plaintext persistence checks and a reviewed recovery path. Real ARM64 execution was waived by the owner. No ARM64 claim is made.
+```sh
+export SEALMX_DOMAIN=mail.example.test
+umask 077
+dir="$HOME/.config/sealmx/$SEALMX_DOMAIN"
+mkdir -p "$dir"
+age-keygen -o "$dir/mailbox.agekey"
+age-keygen -o "$dir/recovery.agekey"
+```
+
+3. Configure an A record for the host. Configure an MX on the receiving domain with priority 10 pointing to that hostname as a fully qualified name with a trailing dot. Add AAAA only after verifying IPv6 delivery. The receiver accepts one configured domain with catch-all policy.
+4. Configure Caddy for that hostname with HTTPS and reverse_proxy 127.0.0.1:8080. The certificate timer expects Caddy's Let's Encrypt files under /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/HOST/HOST.crt and HOST.key. Adapt pilot/deploy/cert.sh if the issuer or layout differs. Keep the upstream private.
+5. Run pilot/deploy.sh from the build machine with SEALMX_DOMAIN exported. Only public recipients, the hostname, service files and the binary are transferred. On upgrade the installer checks the recipients and retains the SMTP bind setting. Keep the hostname unchanged for existing credentials. A restart ends active sessions.
+6. Verify systemctl status sealmx and sealmx-cert.timer. Complete [owner setup](PILOT.md). Test synthetic delivery over loopback on port 2525. Verify the encrypted download using both identities offline.
+7. For public IPv4 delivery set SMTP_ADDR=0.0.0.0:25 in /etc/sealmx/config, restart sealmx and allow inbound TCP 25 at both host and provider. Verify STARTTLS, external delivery and rejection of other domains. This service does not send outbound mail.
+
+## Operations
+
+The unprivileged service has the bind capability, 230 MiB cgroup memory ceiling, swap disabled for its cgroup, core limit zero and private state under /var/lib/sealmx. The root certificate timer checks for renewals every six hours. The service reloads certificate files on TLS handshakes. Inspect /etc/sealmx/config for SEALMX_DOMAIN, MAILBOX, RECOVERY, TLS_DIR and SMTP_ADDR. Restart after config changes.
+
+Monitor growth. Limits include 10 MiB per message, 32 recipients, 24 connections, four per IP, a five-minute connection lifetime, one concurrent DATA processor, 20,000 stored files, approximately 8 GiB mailbox capacity and 2 GiB free disk reserve. Temporary failures may produce duplicates after uncertain commits. Stop the service to pause both mail and web access.
+
+Back up the complete [state](RECOVERY.md). Version 2 owner records are incompatible with the old single-key binary. Do not roll back to a revoked credential snapshot. The public source archive is generated during the build. Keep the source link, license and notices available to users.

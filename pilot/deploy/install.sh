@@ -11,6 +11,11 @@ if ! test -f /etc/sealmx/config; then
  install -m 0600 config /etc/sealmx/config
 else
  diff <(grep -E '^(MAILBOX|RECOVERY)=' config) <(grep -E '^(MAILBOX|RECOVERY)=' /etc/sealmx/config)
+ if grep -q '^SEALMX_DOMAIN=' /etc/sealmx/config; then
+   diff <(grep '^SEALMX_DOMAIN=' config) <(grep '^SEALMX_DOMAIN=' /etc/sealmx/config)
+ else
+   grep '^SEALMX_DOMAIN=' config >> /etc/sealmx/config
+ fi
 fi
 install -m 0644 *.service *.timer /etc/systemd/system/
 systemctl daemon-reload

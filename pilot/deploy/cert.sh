@@ -1,7 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-src=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/mail.example.test/mail.example.test
+domain=$(sed -n 's/^SEALMX_DOMAIN=//p' /etc/sealmx/config)
+[[ $domain =~ ^[a-z0-9][a-z0-9.-]*[.][a-z0-9]+$ && $domain != *..* ]]
+src=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/$domain/$domain
 cd /etc/sealmx/tls
 openssl x509 -in "$src.crt" -noout -checkend 3600
 cmp <(openssl x509 -in "$src.crt" -pubkey -noout) <(openssl pkey -in "$src.key" -pubout)

@@ -1,5 +1,5 @@
 [Unit]
-Description=Install the current mail.example.test SMTP certificate
+Description=Install the current SMTP certificate
 After=caddy.service
 
 [Service]

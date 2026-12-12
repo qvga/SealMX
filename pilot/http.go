@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/subtle"
 	"embed"
-	"encoding/base64"
+
 	"encoding/json"
 	"io"
 	"log"
@@ -24,26 +24,16 @@ import (
 var assets embed.FS
 var valid = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-[a-f0-9]{32}\.tar\.zst\.age$`)
 
-type owner struct {
-	Key       wa.Credential
-	Wrap      string
-	Recipient string
-}
-
 func (o owner) WebAuthnID() []byte          { return []byte("sealmx-owner-v1") }
 func (o owner) WebAuthnName() string        { return "owner@" + domain }
 func (o owner) WebAuthnDisplayName() string { return "SealMX" }
-func (o owner) WebAuthnCredentials() []wa.Credential {
-	if len(o.Key.ID) == 0 {
-		return nil
-	}
-	return []wa.Credential{o.Key}
-}
 func (o owner) save(replace bool) error {
 	return publish(".", "owner.json", replace, func(w io.Writer) error { return json.NewEncoder(w).Encode(o) })
 }
 
 type flow struct {
+	active    string
+	change    *change
 	expires   time.Time
 	phase     string
 	owner     owner
@@ -59,7 +49,8 @@ type app struct {
 	limits map[string]budget
 }
 
-const origin = "https://" + domain
+var origin = "https://" + domain
+
 const cookie = "__Host-sealmx"
 
 func newApp() *app {
@@ -70,7 +61,7 @@ func newApp() *app {
 	a := &app{auth: auth, limits: map[string]budget{}, flows: map[string]*flow{}}
 	raw, err := os.ReadFile("owner.json")
 	if err == nil {
-		if json.Unmarshal(raw, &a.owner) != nil || a.owner.Recipient != os.Getenv("MAILBOX") || len(a.owner.Key.ID) == 0 || a.owner.Wrap == "" {
+		if !a.owner.load(raw, os.Getenv("MAILBOX")) {
 			log.Fatal("invalid owner")
 		}
 	} else if os.IsNotExist(err) {
@@ -114,6 +105,22 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p := r.URL.Path
 	if r.Method == "GET" {
+		if p == "/source.tar.gz" || p == "/notices.txt" {
+			if p == "/source.tar.gz" {
+				h.Set("Content-Type", "application/gzip")
+				h.Set("Content-Disposition", "attachment; filename=sealmx-source.tar.gz")
+			} else {
+				h.Set("Content-Type", "text/plain; charset=utf-8")
+			}
+			file, e := assets.Open("web" + p)
+			if e != nil {
+				http.NotFound(w, r)
+				return
+			}
+			defer file.Close()
+			io.Copy(w, file)
+			return
+		}
 		types := map[string]string{"/": "text/html; charset=utf-8", "/bundle.js": "text/javascript", "/style.css": "text/css", "/reader.wasm": "application/wasm", "/worker.js": "text/javascript"}
 		if t, ok := types[p]; ok {
 			if p == "/" {
@@ -189,6 +196,10 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Retry later", 429)
 		return
 	}
+	if p == "/api/keys" || strings.HasPrefix(p, "/api/keys/") {
+		a.manage(w, r, f, now)
+		return
+	}
 	switch p {
 	case "/api/state":
 		respond(w, map[string]any{"recipient": os.Getenv("MAILBOX"), "setup": a.locked})
@@ -207,7 +218,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deny(w)
 			return
 		}
-		a.issue(w, &flow{now.Add(3 * time.Minute), "register", a.owner, s})
+		a.issue(w, &flow{expires: now.Add(3 * time.Minute), phase: "register", owner: a.owner, challenge: s})
 		respond(w, options)
 	case "/api/enroll", "/api/login":
 		o := a.owner
@@ -223,10 +234,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				deny(w)
 				return
 			}
-			o.Key = *key
+			o.Version = 2
+			o.Keys = []slot{{Key: *key, Label: "Primary key", Created: &now}}
 			o.Recipient = os.Getenv("MAILBOX")
 			phase = "provisional"
-		} else if len(o.Key.ID) == 0 || len(a.flows) >= 256 {
+		} else if len(o.Keys) == 0 || len(a.flows) >= 256 {
 			deny(w)
 			return
 		}
@@ -235,7 +247,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deny(w)
 			return
 		}
-		a.issue(w, &flow{now.Add(3 * time.Minute), phase, o, s})
+		a.issue(w, &flow{expires: now.Add(3 * time.Minute), phase: phase, owner: o, challenge: s})
 		respond(w, options)
 	case "/api/assert":
 		if f == nil || (f.phase != "login" && f.phase != "provisional") {
@@ -252,37 +264,38 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deny(w)
 			return
 		}
-		o.Key = *key
 		if f.phase == "provisional" {
+			o.Keys[0].Key = *key
+			o.Keys[0].Used = &now
 			if a.proof == "" {
 				deny(w)
 				return
 			}
-			a.issue(w, &flow{now.Add(2 * time.Minute), "activate", o, nil})
+			a.issue(w, &flow{expires: now.Add(2 * time.Minute), phase: "activate", owner: o})
 			respond(w, true)
 			return
 		}
-		if o.save(true) != nil {
+		updated, wrap, ok := o.record(key, now)
+		if !ok {
 			deny(w)
 			return
 		}
-		a.owner = o
-		a.issue(w, &flow{expires: now.Add(15 * time.Minute), phase: "open"})
-		respond(w, o.Wrap)
+		a.owner = updated
+		a.issue(w, &flow{expires: now.Add(15 * time.Minute), phase: "open", active: slot{Key: *key}.id()})
+		respond(w, wrap)
 	case "/api/activate":
 		var wrap string
 		if f == nil || f.phase != "activate" || a.proof == "" || json.NewDecoder(r.Body).Decode(&wrap) != nil {
 			deny(w)
 			return
 		}
-		b, e := base64.RawURLEncoding.DecodeString(wrap)
-		if e != nil || len(b) != 102 {
+		if !validWrap(wrap) {
 			deny(w)
 			return
 		}
 		delete(a.flows, id)
 		o := f.owner
-		o.Wrap = wrap
+		o.Keys[0].Wrap = wrap
 		if o.save(false) != nil {
 			deny(w)
 			return
