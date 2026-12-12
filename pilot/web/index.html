@@ -1,56 +1,130 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
     <title>SealMX · mail.example.test</title>
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/bundle.js"></script>
   </head>
   <body>
     <header>
-      <strong
-        ><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-          <rect width="32" height="32" rx="9" fill="#14644e" />
-          <path
-            d="M6 10h20v13H6z M6 10l10 8 10-8"
-            stroke="white"
-            fill="none"
-            stroke-width="1.7"
-            stroke-linejoin="round"
-          />
-        </svg>
-        SealMX</strong
-      ><span>mail.example.test</span><button hidden id="lock">Lock</button>
+      <div class="brand"><span class="mark" data-icon="mail"></span>SealMX</div>
+      <span class="domain">mail.example.test</span>
+      <label hidden id="searchBox" data-icon="search"
+        ><input
+          id="search"
+          type="search"
+          autocomplete="off"
+          placeholder="Search sender, subject or preview"
+          aria-label="Search mail"
+        /><kbd>/</kbd></label
+      >
+      <button id="lock" hidden data-icon="lock">Lock</button>
     </header>
     <main>
       <section id="gate">
-        <small>PRIVATE INBOX</small>
+        <div class="seal" data-icon="key"></div>
         <h1 id="title">Mailbox locked</h1>
         <p id="hint">Checking mailbox…</p>
-        <input
-          hidden
-          type="file"
-          id="key"
-          aria-label="Mailbox identity"
-        /><button hidden id="enter">Unlock with security key</button>
+        <input hidden type="file" id="key" aria-label="Mailbox identity" />
+        <button hidden id="enter" class="primary">
+          Unlock with security key
+        </button>
+        <div class="secure" data-icon="shield">Local decryption</div>
       </section>
-      <p id="status" role="status"></p>
+      <div id="status" role="status"></div>
       <section id="inbox" hidden>
-        <nav>
-          <div>
-            <h2>Inbox</h2>
-            <button id="refresh">Refresh</button>
+        <nav aria-label="Mailbox folders">
+          <small>Mailbox</small>
+          <button data-folder="Inbox" data-icon="inbox">Inbox<b></b></button>
+          <button data-folder="Unread" data-icon="mail">Unread<b></b></button>
+          <button data-folder="Starred" data-icon="star">Starred<b></b></button>
+          <button data-folder="All mail" data-icon="stack">
+            All mail<b></b>
+          </button>
+          <button data-folder="Trash" data-icon="trash">Trash<b></b></button>
+          <div class="foot">
+            <button id="settings" data-icon="settings">Settings</button>
+            <span class="secure" data-icon="shield">Encrypted mailbox</span>
+          </div>
+        </nav>
+        <section id="messages">
+          <div class="bar">
+            <h1 id="folder">Inbox</h1>
+            <button id="sort" data-icon="sort" title="Reverse sort order">
+              Newest</button
+            ><button
+              id="refresh"
+              data-icon="refresh"
+              aria-label="Refresh"
+              title="Refresh"
+            ></button>
           </div>
           <div id="list"></div>
-        </nav>
-        <article>
-          <button hidden id="download">Save encrypted archive</button>
-          <h2 id="subject">Select a message</h2>
-          <p id="meta"></p>
-          <pre id="body"></pre>
+          <button hidden id="more">Load more</button>
+        </section>
+        <article id="reader">
+          <div id="empty">
+            <span data-icon="mail"></span>
+            <h2>Select a message</h2>
+            <p>Choose an email to read it here.</p>
+          </div>
+          <div id="opened" hidden>
+            <div class="bar tools">
+              <button
+                id="back"
+                data-icon="left"
+                aria-label="Back to messages"
+              ></button>
+              <button
+                id="star"
+                data-icon="star"
+                title="Star"
+                aria-label="Star"
+              ></button>
+              <button id="unread" data-icon="mail">Mark unread</button>
+              <button id="source" data-icon="code">View source</button>
+              <button
+                id="download"
+                data-icon="download"
+                title="Download encrypted archive"
+                aria-label="Download encrypted archive"
+              ></button>
+              <button id="restore" data-icon="restore">Restore</button>
+              <button id="delete" data-icon="trash" class="danger">
+                Delete
+              </button>
+            </div>
+            <div class="content">
+              <h2 id="subject"></h2>
+              <div id="byline">
+                <span id="avatar"></span>
+                <div>
+                  <strong id="from"></strong>
+                  <p id="address"></p>
+                </div>
+                <time id="date"></time>
+              </div>
+              <details id="details">
+                <summary>Delivery details</summary>
+                <dl id="meta"></dl>
+              </details>
+              <pre id="body"></pre>
+              <div id="attachments"></div>
+            </div>
+          </div>
         </article>
       </section>
     </main>
+    <dialog id="modal">
+      <div class="bar">
+        <h2 id="dialogTitle"></h2>
+        <button id="close" data-icon="close" aria-label="Close"></button>
+      </div>
+      <div id="panel"></div>
+    </dialog>
   </body>
 </html>

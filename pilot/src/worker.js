@@ -2,7 +2,7 @@ import { checkFrame, checkTar } from "./format.js";
 import { Decompress } from "fzstd";
 import PostalMime from "postal-mime";
 import { Decrypter } from "age-encryption";
-self.onmessage = async ({ data: { identity, cipher, name } }) => {
+self.onmessage = async ({ data: { identity, cipher, name, summary } }) => {
   try {
     const d = new Decrypter();
     d.addIdentity(identity);
@@ -49,19 +49,56 @@ self.onmessage = async ({ data: { identity, cipher, name } }) => {
       meta.message_sha256 !== digest
     )
       throw Error();
-    const m = await PostalMime.parse(raw, {
-      maxNestingDepth: 24,
-      maxHeadersSize: 131072,
-      maxPartCount: 256,
-      maxRfc822NestingDepth: 4,
-    });
-    postMessage({
-      subject: m.subject || "(No subject)",
-      from: m.from?.address || "Unknown sender",
+    const message = {
       to: meta.rcpt_to.join(", "),
       date: meta.received_at,
-      text: m.text || "No plain-text body available.",
-    });
+      size,
+      tls: meta.tls_version,
+      sender: meta.mail_from,
+    };
+    // A MIME parser failure must not prevent inspection of authenticated raw bytes.
+    try {
+      const m = await PostalMime.parse(raw.slice(), {
+        maxNestingDepth: 24,
+        maxHeadersSize: 131072,
+        maxPartCount: 256,
+        maxRfc822NestingDepth: 4,
+      });
+      const addresses = (xs) =>
+        (xs || [])
+          .map((x) => x.address || x.name)
+          .filter(Boolean)
+          .join(", ");
+      Object.assign(message, {
+        subject: (m.subject || "(No subject)").slice(0, 2000),
+        from: m.from?.address || "Unknown sender",
+        display: m.from?.name?.slice(0, 200),
+        visibleTo: addresses(m.to),
+        cc: addresses(m.cc),
+        reply: addresses(m.replyTo),
+        text: summary
+          ? (m.text || "").slice(0, 250)
+          : m.text ||
+            "No plain-text body available. View source to inspect the original message.",
+        files: summary
+          ? []
+          : m.attachments.map((x) => ({
+              filename: x.filename || "attachment",
+              type: x.mimeType,
+              bytes: new Uint8Array(x.content),
+            })),
+        attached: m.attachments.length > 0,
+      });
+    } catch {
+      Object.assign(message, {
+        subject: "Unparsed message",
+        from: "Unknown sender",
+        text: "Unable to parse MIME. View source for the original message.",
+        files: [],
+      });
+    }
+    if (!summary) message.raw = raw.slice();
+    postMessage(message);
   } catch {
     postMessage({ error: true });
   }

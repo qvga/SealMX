@@ -133,6 +133,29 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(w)
 		return
 	}
+	prefs := p == "/api/preferences" || p == "/api/save" || p == "/api/purge"
+	if prefs {
+		cookieValue, e := r.Cookie(cookie)
+		if e != nil {
+			deny(w)
+			return
+		}
+		a.Lock()
+		session := a.flows[cookieValue.Value]
+		ok := session != nil && session.phase == "open" && time.Now().Before(session.expires)
+		a.Unlock()
+		if !ok {
+			deny(w)
+			return
+		}
+		size := int64(4096)
+		if p == "/api/save" {
+			size = 3 << 20
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, size)
+		preferences(w, r)
+		return
+	}
 	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32768))
 	if err != nil {
 		deny(w)

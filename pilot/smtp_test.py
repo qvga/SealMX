@@ -1,6 +1,8 @@
 import smtplib,ssl,subprocess,tarfile,io,json,hashlib
 from pathlib import Path
-msg=b"From: Sender <sender@example.org>\r\nSubject: Pilot delivery\r\n\r\n..synthetic-proof-7654\r\n"
+msg=b"From: Sender <sender@example.org>\r\nSubject: Pilot delivery\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=example\r\n\r\n"
+msg+=b'--example\r\nContent-Type: text/plain\r\n\r\n..synthetic-proof-7654\r\n<img src="https://invalid.example/">\r\n'
+msg+=b'--example\r\nContent-Type: text/html\r\nContent-Disposition: attachment; filename="../../unsafe.html"\r\n\r\n<script>test</script>\r\n--example--\r\n'
 with smtplib.SMTP("127.0.0.1",2525,timeout=10) as c:
     assert c.ehlo()[0]==250 and c.has_extn("starttls")
     assert c.mail("")[0]==250

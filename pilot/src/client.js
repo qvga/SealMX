@@ -1,4 +1,5 @@
-import { identityToRecipient, Decrypter } from "age-encryption";
+import { icon } from "./icons.js";
+import { identityToRecipient, Decrypter, Encrypter } from "age-encryption";
 const el = (id) => document.getElementById(id);
 const text = (id, value) => (el(id).textContent = value);
 const enc = (s) => new TextEncoder().encode(s);
@@ -18,6 +19,10 @@ async function api(path, body = null) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (r.status === 409)
+    throw Error(
+      "Mailbox changed on another device. Refresh before trying again.",
+    );
   if (r.status === 429)
     throw Error("Too many attempts. Wait one minute and retry.");
   if (!r.ok) {
@@ -53,7 +58,6 @@ function wire(c, create = false) {
 }
 let state,
   identity,
-  worker,
   selected,
   epoch = 0;
 async function start() {
@@ -154,99 +158,575 @@ async function open() {
   el("gate").hidden = true;
   el("inbox").hidden = false;
   el("lock").hidden = false;
+  el("searchBox").hidden = false;
   setTimeout(lock, 14 * 60000);
   await refresh();
 }
-function lock() {
+const create = (tag, value, cls) => {
+  const n = document.createElement(tag);
+  if (value != null) n.textContent = value;
+  if (cls) n.className = cls;
+  return n;
+};
+const button = (label, action, cls) => {
+  const b = create("button", label, cls);
+  b.onclick = action;
+  return b;
+};
+const modal = el("modal"),
+  panel = el("panel");
+let noticeTimer;
+function notice(s) {
+  clearTimeout(noticeTimer);
+  text("status", s);
+  noticeTimer = setTimeout(() => text("status", ""), 6000);
+}
+function problem(e) {
+  if (identity || !el("gate").hidden) notice(e.message);
+}
+const jobs = new Set();
+const downloads = new Set();
+function clear() {
   identity = null;
-  worker?.terminate();
-  el("inbox").remove();
+  epoch++;
+  generation++;
+  current = null;
+  headers.clear();
+  flags.clear();
+  names = [];
+  selected = null;
+  for (const url of downloads) URL.revokeObjectURL(url);
+  downloads.clear();
+  for (const job of jobs) job.stop();
+  modal.close();
+  panel.replaceChildren();
+  el("inbox")?.remove();
+  el("search").value = "";
+}
+function lock() {
+  clear();
   api("logout")
     .catch(() => {})
     .finally(() => location.reload());
 }
-window.addEventListener("pagehide", () => {
-  identity = null;
-  worker?.terminate();
-  el("inbox")?.remove();
-});
+window.addEventListener("pagehide", clear);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
-function problem(e) {
-  text("status", e.message);
+function dialog(title, large = false) {
+  text("dialogTitle", title);
+  panel.replaceChildren();
+  modal.classList.toggle("source", large);
+  modal.showModal();
+}
+modal.onclose = () => panel.replaceChildren();
+el("close").onclick = () => modal.close();
+function download(name, data) {
+  const a = document.createElement("a");
+  a.download = name;
+  a.href = URL.createObjectURL(
+    new Blob([data], { type: "application/octet-stream" }),
+  );
+  const url = a.href;
+  downloads.add(url);
+  a.click();
+  setTimeout(() => {
+    if (downloads.delete(url)) URL.revokeObjectURL(url);
+  }, 30000);
+}
+function decodeMessage(name, summary) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker("/worker.js");
+    const stop = () => finish(null);
+    const job = { stop, summary };
+    jobs.add(job);
+    const timer = setTimeout(stop, 30000);
+    function finish(data) {
+      if (!jobs.delete(job)) return;
+      clearTimeout(timer);
+      w.terminate();
+      if (!data || data.error) reject(Error("Unable to read this archive."));
+      else resolve(data);
+    }
+    w.onerror = stop;
+    w.onmessage = (e) => finish(e.data);
+    api("download", name)
+      .then((cipher) => {
+        if (identity && jobs.has(job))
+          w.postMessage({ cipher, identity, name, summary }, [cipher.buffer]);
+      })
+      .catch(stop);
+  });
+}
+const READ = 1,
+  STAR = 2,
+  TRASH = 4;
+let names = [],
+  flags = new Map(),
+  version,
+  folder = "Inbox",
+  newest = true,
+  limit = 50,
+  generation = 0,
+  current,
+  busy = false;
+const headers = new Map();
+const has = (name, bit) => Boolean((flags.get(name) || 0) & bit);
+const idOf = (name) => name.split("-")[1].split(".")[0];
+function describe(m) {
+  return {
+    subject: m.subject,
+    from: m.from,
+    display: m.display,
+    to: m.to.slice(0, 512),
+    text: m.text.slice(0, 250).replace(/\s+/g, " "),
+    attached: m.attached,
+  };
+}
+function setBusy(value) {
+  busy = value;
+  for (const id of ["refresh", "delete", "restore", "star", "unread"])
+    if (el(id)) el(id).disabled = value;
 }
 async function refresh() {
-  const names = await api("messages");
-  el("list").replaceChildren();
-  if (!names.length) text("list", "No messages yet.");
-  for (const name of names) {
-    const b = document.createElement("button");
-    b.textContent =
-      name.slice(0, 4) +
-      "-" +
-      name.slice(4, 6) +
-      "-" +
-      name.slice(6, 8) +
-      " · " +
-      name.slice(9, 11) +
-      ":" +
-      name.slice(11, 13) +
-      ":" +
-      name.slice(13, 15) +
-      " UTC";
-    b.onclick = () => read(name, b).catch(problem);
-    el("list").append(b);
+  if (busy) return;
+  setBusy(true);
+  try {
+    const [list, saved] = await Promise.all([
+      api("messages"),
+      api("preferences"),
+    ]);
+    if (!identity) return;
+    const d = new Decrypter();
+    d.addIdentity(identity);
+    const record = saved.blob
+      ? JSON.parse(await d.decrypt(Uint8Array.fromBase64(saved.blob), "text"))
+      : {};
+    if (!identity) return;
+    names = list;
+    version = saved.version;
+    flags = new Map();
+    for (const name of names) {
+      const bits = record[idOf(name)];
+      if (Number.isInteger(bits) && bits > 0 && bits < 8) flags.set(name, bits);
+    }
+    const known = new Set(names);
+    for (const k of headers.keys()) if (!known.has(k)) headers.delete(k);
+    if (selected && (!names.includes(selected) || !visible(selected))) back();
+    if (selected) tools();
+    render();
+    index();
+  } finally {
+    setBusy(false);
   }
 }
-async function read(name, b) {
-  const ticket = ++epoch;
-  worker?.terminate();
-  document.querySelector(".active")?.classList.remove("active");
-  b.classList.add("active");
-  selected = name;
-  el("download").hidden = false;
-  text("subject", "Decrypting…");
-  text("meta", "");
-  text("body", "");
-  text("status", "");
-  const cipher = await api("download", name);
-  if (ticket !== epoch || !identity) return;
-  const w = (worker = new Worker("/worker.js"));
-  const fail = () => {
-    w.terminate();
-    if (ticket === epoch) text("subject", "Unable to read this archive");
-  };
-  const timer = setTimeout(fail, 30000);
-  w.onerror = fail;
-  w.onmessage = ({ data }) => {
-    clearTimeout(timer);
-    w.terminate();
-    if (ticket !== epoch) return;
-    if (data.error) return fail();
-    text("subject", data.subject);
-    text(
-      "meta",
-      "From " + data.from + "\nDelivered to " + data.to + "\n" + data.date,
-    );
-    text("body", data.text);
-  };
-  w.postMessage({ cipher, identity, name }, [cipher.buffer]);
-}
-el("download").onclick = async () => {
+async function mutate(name, mask, enabled) {
+  if (busy || !identity || !names.includes(name)) return false;
+  setBusy(true);
   try {
-    const name = selected;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([await api("download", name)]));
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    const next = new Map(flags);
+    const value = enabled
+      ? (next.get(name) || 0) | mask
+      : (next.get(name) || 0) & ~mask;
+    if (value) next.set(name, value);
+    else next.delete(name);
+    const e = new Encrypter();
+    e.addRecipient(state.recipient);
+    const data = await e.encrypt(
+      JSON.stringify(
+        Object.fromEntries([...next].map(([n, b]) => [idOf(n), b])),
+      ),
+    );
+    if (!identity) return false;
+    version = await api("save", { version, blob: data.toBase64() });
+    if (!identity) return false;
+    flags = next;
+    render();
+    if (selected) tools();
+    return true;
+  } catch (e) {
+    problem(e);
+    return false;
+  } finally {
+    setBusy(false);
+  }
+}
+function visible(name, where = folder) {
+  if (where === "Trash") return has(name, TRASH);
+  if (where === "All mail") return true;
+  if (has(name, TRASH)) return false;
+  return where === "Unread"
+    ? !has(name, READ)
+    : where === "Starred"
+      ? has(name, STAR)
+      : true;
+}
+function filtered() {
+  const q = el("search").value.trim().toLowerCase();
+  const items = names.filter((name) => {
+    if (!visible(name)) return false;
+    const m = headers.get(name);
+    return (
+      !q ||
+      (m &&
+        [m.subject, m.from, m.display, m.to, m.text]
+          .join(" ")
+          .toLowerCase()
+          .includes(q))
+    );
+  });
+  return newest ? items : items.reverse();
+}
+function dateOf(n) {
+  const d = new Date(
+    n.slice(0, 4) +
+      "-" +
+      n.slice(4, 6) +
+      "-" +
+      n.slice(6, 11) +
+      ":" +
+      n.slice(11, 13) +
+      ":" +
+      n.slice(13, 19) +
+      "Z",
+  );
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+function row(name) {
+  const m = headers.get(name);
+  const r = create(
+    "div",
+    null,
+    "row" +
+      (selected === name ? " active" : "") +
+      (has(name, READ) ? "" : " unseen"),
+  );
+  const preview = button(null, () => read(name), "preview");
+  preview.append(
+    create("time", dateOf(name)),
+    create("strong", m?.display || m?.from || "Decrypting…"),
+  );
+  const title = create("span", m?.subject || "");
+  if (m?.attached) title.prepend(icon("clip"));
+  preview.append(title, create("p", m?.text || m?.to || ""));
+  const star = button(
+    null,
+    () => mutate(name, STAR, !has(name, STAR)),
+    has(name, STAR) ? "starred" : "",
+  );
+  star.title = has(name, STAR) ? "Remove star" : "Star";
+  star.setAttribute("aria-label", star.title);
+  star.append(icon("star"));
+  r.append(preview, star);
+  return r;
+}
+function render() {
+  if (!identity) return;
+  for (const b of document.querySelectorAll("[data-folder]")) {
+    const f = b.dataset.folder;
+    b.classList.toggle("active", f === folder);
+    b.querySelector("b").textContent =
+      names.filter((n) => visible(n, f)).length || "";
+  }
+  text("folder", folder);
+  const items = filtered();
+  el("list").replaceChildren(...items.slice(0, limit).map(row));
+  if (!items.length)
+    el("list").append(
+      create(
+        "p",
+        el("search").value ? "No matches in loaded mail" : "No messages here",
+        "note",
+      ),
+    );
+  const missing = headers.size < names.length;
+  el("more").hidden = items.length <= limit && !missing;
+  text("more", missing ? "Load more previews" : "Show more messages");
+}
+async function index() {
+  const ticket = ++generation;
+  for (const job of jobs) if (job.summary) job.stop();
+  const targets = new Set([
+    ...filtered().slice(0, limit),
+    ...names.slice(0, limit),
+  ]);
+  for (const n of targets) {
+    if (ticket !== generation || !identity) return;
+    if (headers.has(n)) continue;
+    try {
+      const m = await decodeMessage(n, true);
+      if (ticket !== generation) return;
+      headers.set(n, describe(m));
+    } catch {
+      if (ticket !== generation) return;
+      headers.set(n, {
+        from: "Unavailable",
+        subject: "Unable to read archive",
+        text: "Refresh to retry",
+        error: true,
+      });
+    }
+    render();
+  }
+}
+function back() {
+  epoch++;
+  selected = null;
+  current = null;
+  for (const job of jobs) if (!job.summary) job.stop();
+  el("inbox").classList.remove("reading");
+  el("opened").hidden = true;
+  el("empty").hidden = false;
+  for (const id of [
+    "body",
+    "subject",
+    "from",
+    "address",
+    "date",
+    "avatar",
+    "meta",
+    "attachments",
+  ])
+    el(id).replaceChildren();
+  render();
+}
+function tools() {
+  const trashed = has(selected, TRASH);
+  el("star").classList.toggle("starred", has(selected, STAR));
+  el("star").title = has(selected, STAR) ? "Remove star" : "Star";
+  el("star").setAttribute("aria-label", el("star").title);
+  const mark = has(selected, READ) ? "Mark unread" : "Mark read";
+  el("unread").lastChild.textContent = mark;
+  el("unread").title = mark;
+  el("unread").setAttribute("aria-label", mark);
+  el("restore").hidden = !trashed;
+  el("delete").lastChild.textContent = trashed ? "Delete forever" : "Delete";
+  el("source").disabled = !current;
+  el("source").title = "View source";
+}
+function safeFile(name) {
+  const clean =
+    name
+      .replace(/[\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]/g, "_")
+      .replace(/^[. ]+|[. ]+$/g, "")
+      .slice(0, 140) || "attachment";
+  return /\.(?:png|jpe?g|gif|webp|pdf|txt|mp3|wav|mp4|zip)$/i.test(clean)
+    ? clean
+    : clean + ".bin";
+}
+async function read(name) {
+  if (!identity) return;
+  back();
+  selected = name;
+  const ticket = epoch;
+  el("inbox").classList.add("reading");
+  el("empty").hidden = true;
+  el("opened").hidden = false;
+  el("reader").scrollTop = 0;
+  el("details").open = false;
+  text("subject", "Decrypting…");
+  tools();
+  render();
+  try {
+    const m = await decodeMessage(name, false);
+    if (ticket !== epoch) return;
+    current = m;
+    headers.set(name, describe(m));
+    text("subject", m.subject);
+    text("from", m.display || m.from);
+    text("address", m.display ? m.from : "");
+    text("avatar", (m.display || m.from).slice(0, 1).toUpperCase());
+    text("date", new Date(m.date).toLocaleString());
+    for (const [label, value] of [
+      ["From", m.from],
+      ["To", m.visibleTo],
+      ["Cc", m.cc],
+      ["Reply-To", m.reply],
+      ["Delivered to", m.to],
+      ["Envelope sender", m.sender || "<>"],
+      ["Transport", m.tls || "No TLS"],
+      ["Size", m.size.toLocaleString() + " bytes"],
+    ]) {
+      if (value) el("meta").append(create("dt", label), create("dd", value));
+    }
+    text("body", m.text);
+    for (const file of m.files) {
+      const b = button(
+        safeFile(file.filename) +
+          " · " +
+          Math.ceil(file.bytes.length / 1024) +
+          " KB",
+        () => download(safeFile(file.filename), file.bytes),
+      );
+      b.title = file.type;
+      b.prepend(icon("download"));
+      el("attachments").append(b);
+    }
+    tools();
+    render();
+    if (!has(name, READ)) await mutate(name, READ, true);
+  } catch (e) {
+    if (ticket === epoch) text("subject", e.message);
+  }
+}
+function confirmDelete() {
+  const name = selected,
+    permanent = has(name, TRASH);
+  dialog(permanent ? "Delete permanently?" : "Move to Trash?");
+  panel.append(
+    create("p", current?.subject || "Selected message"),
+    create(
+      "p",
+      permanent
+        ? "This removes the encrypted archive from the server. You cannot undo this. Backups may retain copies."
+        : "You can restore this message from Trash.",
+    ),
+  );
+  const actions = create("div", null, "actions");
+  const yes = button(
+    permanent ? "Delete permanently" : "Move to Trash",
+    async () => {
+      yes.disabled = true;
+      try {
+        if (permanent) {
+          await api("purge", { name, version, confirm: "delete-permanently" });
+          if (!identity) return;
+          names = names.filter((n) => n !== name);
+          flags.delete(name);
+          headers.delete(name);
+        } else if (!(await mutate(name, TRASH, true))) return;
+        back();
+        index();
+        notice(permanent ? "Message deleted" : "Moved to Trash");
+      } catch (e) {
+        problem(e);
+      } finally {
+        modal.close();
+      }
+    },
+    "danger",
+  );
+  actions.append(
+    button("Cancel", () => modal.close()),
+    yes,
+  );
+  panel.append(actions);
+}
+el("source").onclick = () => {
+  if (!current) return;
+  const m = current;
+  dialog("Message source", true);
+  const actions = create("div", null, "actions");
+  actions.append(
+    button("Download .eml", () => download("message.eml", m.raw), "primary"),
+  );
+  panel.append(create("pre", dec(m.raw)), actions);
+};
+el("settings").onclick = () => {
+  dialog("Settings");
+  const theme = create("select");
+  theme.setAttribute("aria-label", "Appearance");
+  for (const option of ["System", "Light", "Dark"])
+    theme.add(new Option(option, option));
+  theme.value = localStorage.getItem("appearance") || "System";
+  theme.onchange = () => {
+    localStorage.setItem("appearance", theme.value);
+    appearance();
+  };
+  panel.append(
+    create("p", "Appearance"),
+    theme,
+    create("p", "Keyboard shortcuts"),
+    create(
+      "p",
+      "J / K · Next / previous message\nS · Star or unstar\n/ · Search loaded mail\nDelete · Move to Trash\nEsc · Back to list",
+    ),
+    create("p", "The mailbox locks 14 minutes after you unlock it."),
+  );
+};
+function appearance() {
+  const mode = localStorage.getItem("appearance") || "System";
+  document.documentElement.classList.toggle(
+    "dark",
+    mode === "Dark" ||
+      (mode === "System" && matchMedia("(prefers-color-scheme: dark)").matches),
+  );
+}
+appearance();
+for (const b of document.querySelectorAll("[data-folder]"))
+  b.onclick = () => {
+    folder = b.dataset.folder;
+    limit = 50;
+    el("search").value = "";
+    back();
+    el("messages").scrollTop = 0;
+    index();
+  };
+el("more").onclick = () => {
+  limit += 50;
+  render();
+  index();
+};
+el("search").oninput = () => {
+  back();
+  render();
+};
+el("sort").onclick = () => {
+  newest = !newest;
+  el("sort").lastChild.textContent = newest ? "Newest" : "Oldest";
+  render();
+  index();
+};
+el("delete").onclick = confirmDelete;
+el("restore").onclick = async () => {
+  if (await mutate(selected, TRASH, false)) {
+    back();
+    notice("Restored to Inbox");
+  }
+};
+el("unread").onclick = () => mutate(selected, READ, !has(selected, READ));
+el("star").onclick = () => mutate(selected, STAR, !has(selected, STAR));
+el("download").onclick = async () => {
+  const name = selected;
+  try {
+    const blob = await api("download", name);
+    if (identity) download(name, blob);
   } catch (e) {
     problem(e);
   }
 };
 el("lock").onclick = lock;
-el("refresh").onclick = () => refresh().catch(problem);
+el("back").onclick = back;
+el("refresh").onclick = () => {
+  for (const [n, m] of headers) if (m.error) headers.delete(n);
+  refresh().catch(problem);
+};
+document.addEventListener("keydown", (e) => {
+  if (!identity || modal.open || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.target === el("search")) {
+    if (e.key === "Escape") {
+      el("search").value = "";
+      el("search").blur();
+      render();
+    }
+    return;
+  }
+  if (e.key === "/") {
+    e.preventDefault();
+    el("search").focus();
+  }
+  if (e.key === "Escape") back();
+  if (e.key === "Delete" && selected && !busy) confirmDelete();
+  if (e.key === "s" && selected) el("star").click();
+  if (e.key === "j" || e.key === "k") {
+    const list = filtered(),
+      i = list.indexOf(selected),
+      n = list[i < 0 ? 0 : i + (e.key === "j" ? 1 : -1)];
+    if (n) read(n);
+  }
+});
 el("enter").onclick = async () => {
   el("enter").disabled = true;
   text("status", "");
