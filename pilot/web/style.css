@@ -253,8 +253,7 @@ nav b {
   font-weight: 550;
   color: var(--muted);
 }
-nav .active,
-.row.active {
+nav .active {
   background: var(--highlight);
   color: var(--green);
 }
@@ -311,10 +310,7 @@ article {
   background: var(--bg);
 }
 .row.active {
-  border-left: 3px solid var(--green);
-}
-.row.active .preview {
-  padding-left: 17px;
+  background: var(--highlight);
 }
 .preview {
   min-width: 0;
