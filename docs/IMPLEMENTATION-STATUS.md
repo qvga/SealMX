@@ -1,5 +1,9 @@
 # Implementation status · 2026-12-12
 
+See [the deployed pilot](PILOT.md) for the current mail.example.test implementation, operating limits and verification. The original feasibility notes below describe the separate probes.
+
+## Original feasibility checkpoint
+
 **Feasibility checkpoint, release blocked.** The supplied specification ends mid-sentence after “Do not overwrite existing”. It is preserved unchanged. The owner waived the real ARM64 run.
 
 | Experiment | Demonstrated | Remaining |

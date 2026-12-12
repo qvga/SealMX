@@ -1,5 +1,9 @@
 # Security limits
 
+See [the deployed pilot](PILOT.md) for the current mail.example.test implementation, operating limits and verification. The original feasibility notes below describe the separate probes.
+
+## Original feasibility checkpoint
+
 Only synthetic data is supported. Never reuse the fixture identity. The physical experiment creates credentials for localhost in a temporary profile. Use test keys. No hardware attestation is requested. Enter PINs only into the native browser prompt. Closing the test deletes its browser context. Authenticator-side records may remain.
 
 ## Experimental wrapping format

@@ -2,7 +2,9 @@
 
 Receive-only email with encryption at ingress and local browser decryption.
 
-This checkout contains **feasibility experiments only**. Never expose the listeners or use these fixtures for real mail. The native executable accepts one fixed test transaction and exits. The Chrome harness uses a disposable browser profile.
+The owner-approved [mail.example.test pilot](docs/PILOT.md) is in `pilot/`. It uses a Go backend and MoonBit Wasm-GC archive reader. The public website runs behind Caddy. External SMTP delivery still requires independent confirmation.
+
+The separate `native/`, `browser/` and `tests/` packages are **feasibility experiments only**. Never expose their listeners or use these fixtures for real mail. The native probe accepts one fixed transaction and exits. The Chrome harness uses a disposable browser profile.
 
 With the prerequisites in [Testing](docs/TESTING.md), run
 

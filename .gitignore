@@ -2,3 +2,7 @@
 _build/
 target/
 node_modules/
+
+pilot/web/*.js
+pilot/web/*.wasm
+pilot/sealmx

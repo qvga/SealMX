@@ -1,0 +1,304 @@
+package main
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"filippo.io/age"
+	"github.com/go-webauthn/webauthn/protocol"
+	wa "github.com/go-webauthn/webauthn/webauthn"
+)
+
+//go:embed web/*
+var assets embed.FS
+var valid = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-[a-f0-9]{32}\.tar\.zst\.age$`)
+
+type owner struct {
+	Key       wa.Credential
+	Wrap      string
+	Recipient string
+}
+
+func (o owner) WebAuthnID() []byte          { return []byte("sealmx-owner-v1") }
+func (o owner) WebAuthnName() string        { return "owner@" + domain }
+func (o owner) WebAuthnDisplayName() string { return "SealMX" }
+func (o owner) WebAuthnCredentials() []wa.Credential {
+	if len(o.Key.ID) == 0 {
+		return nil
+	}
+	return []wa.Credential{o.Key}
+}
+func (o owner) save(replace bool) error {
+	return publish(".", "owner.json", replace, func(w io.Writer) error { return json.NewEncoder(w).Encode(o) })
+}
+
+type flow struct {
+	expires   time.Time
+	phase     string
+	owner     owner
+	challenge *wa.SessionData
+}
+type app struct {
+	sync.Mutex
+	auth   *wa.WebAuthn
+	owner  owner
+	proof  string
+	locked []byte
+	flows  map[string]*flow
+	limits map[string]budget
+}
+
+const origin = "https://" + domain
+const cookie = "__Host-sealmx"
+
+func newApp() *app {
+	auth, err := wa.New(&wa.Config{RPID: domain, RPDisplayName: "SealMX", RPOrigins: []string{origin}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	a := &app{auth: auth, limits: map[string]budget{}, flows: map[string]*flow{}}
+	raw, err := os.ReadFile("owner.json")
+	if err == nil {
+		if json.Unmarshal(raw, &a.owner) != nil || a.owner.Recipient != os.Getenv("MAILBOX") || len(a.owner.Key.ID) == 0 || a.owner.Wrap == "" {
+			log.Fatal("invalid owner")
+		}
+	} else if os.IsNotExist(err) {
+		a.proof = random()
+		var b bytes.Buffer
+		w, e := age.Encrypt(&b, recipients[0])
+		if e != nil {
+			log.Fatal(e)
+		}
+		if _, e = io.WriteString(w, a.proof); e != nil {
+			log.Fatal(e)
+		}
+		if e = w.Close(); e != nil {
+			log.Fatal(e)
+		}
+		a.locked = b.Bytes()
+	} else {
+		log.Fatal(err)
+	}
+	return a
+}
+func deny(w http.ResponseWriter) { http.Error(w, "Request denied", 403) }
+func respond(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+func (a *app) issue(w http.ResponseWriter, f *flow) {
+	id := random()
+	a.flows[id] = f
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: id, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: f.expires})
+}
+func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	if r.Host != domain {
+		deny(w)
+		return
+	}
+	p := r.URL.Path
+	if r.Method == "GET" {
+		types := map[string]string{"/": "text/html; charset=utf-8", "/bundle.js": "text/javascript", "/style.css": "text/css", "/reader.wasm": "application/wasm", "/worker.js": "text/javascript"}
+		if t, ok := types[p]; ok {
+			if p == "/" {
+				p = "/index.html"
+			}
+			b, e := assets.ReadFile("web" + p)
+			if e != nil {
+				http.NotFound(w, r)
+				return
+			}
+			h.Set("Content-Type", t)
+			w.Write(b)
+			return
+		}
+	}
+	if r.Method != "POST" || r.Header.Get("Origin") != origin || r.Header.Get("Content-Type") != "application/json" {
+		deny(w)
+		return
+	}
+	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32768))
+	if err != nil {
+		deny(w)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(payload))
+	a.Lock()
+	now := time.Now()
+	for k, f := range a.flows {
+		if now.After(f.expires) {
+			delete(a.flows, k)
+		}
+	}
+	var id string
+	if c, e := r.Cookie(cookie); e == nil {
+		id = c.Value
+	}
+	f := a.flows[id]
+	if p == "/api/messages" || p == "/api/download" {
+		allowed := f != nil && f.phase == "open"
+		a.Unlock()
+		if !allowed {
+			deny(w)
+			return
+		}
+		mailbox(w, r)
+		return
+	}
+	defer a.Unlock()
+	if (p == "/api/register" || p == "/api/login") && !a.admit(r, now) {
+		http.Error(w, "Retry later", 429)
+		return
+	}
+	switch p {
+	case "/api/state":
+		respond(w, map[string]any{"recipient": os.Getenv("MAILBOX"), "setup": a.locked})
+	case "/api/logout":
+		delete(a.flows, id)
+		http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+		respond(w, true)
+	case "/api/register":
+		var proof string
+		if len(a.flows) >= 256 || a.proof == "" || json.NewDecoder(r.Body).Decode(&proof) != nil || subtle.ConstantTimeCompare([]byte(proof), []byte(a.proof)) != 1 {
+			deny(w)
+			return
+		}
+		options, s, e := a.auth.BeginRegistration(a.owner, wa.WithAuthenticatorSelection(protocol.AuthenticatorSelection{UserVerification: "required", AuthenticatorAttachment: "cross-platform", ResidentKey: "discouraged"}))
+		if e != nil {
+			deny(w)
+			return
+		}
+		a.issue(w, &flow{now.Add(3 * time.Minute), "register", a.owner, s})
+		respond(w, options)
+	case "/api/enroll", "/api/login":
+		o := a.owner
+		phase := "login"
+		if p == "/api/enroll" {
+			if f == nil || f.phase != "register" || a.proof == "" {
+				deny(w)
+				return
+			}
+			delete(a.flows, id)
+			key, e := a.auth.FinishRegistration(o, *f.challenge, r)
+			if e != nil {
+				deny(w)
+				return
+			}
+			o.Key = *key
+			o.Recipient = os.Getenv("MAILBOX")
+			phase = "provisional"
+		} else if len(o.Key.ID) == 0 || len(a.flows) >= 256 {
+			deny(w)
+			return
+		}
+		options, s, e := a.auth.BeginLogin(o, wa.WithUserVerification(protocol.VerificationRequired))
+		if e != nil {
+			deny(w)
+			return
+		}
+		a.issue(w, &flow{now.Add(3 * time.Minute), phase, o, s})
+		respond(w, options)
+	case "/api/assert":
+		if f == nil || (f.phase != "login" && f.phase != "provisional") {
+			deny(w)
+			return
+		}
+		delete(a.flows, id)
+		o := f.owner
+		if f.phase == "login" {
+			o = a.owner
+		}
+		key, e := a.auth.FinishLogin(o, *f.challenge, r)
+		if e != nil || key.Authenticator.CloneWarning {
+			deny(w)
+			return
+		}
+		o.Key = *key
+		if f.phase == "provisional" {
+			if a.proof == "" {
+				deny(w)
+				return
+			}
+			a.issue(w, &flow{now.Add(2 * time.Minute), "activate", o, nil})
+			respond(w, true)
+			return
+		}
+		if o.save(true) != nil {
+			deny(w)
+			return
+		}
+		a.owner = o
+		a.issue(w, &flow{expires: now.Add(15 * time.Minute), phase: "open"})
+		respond(w, o.Wrap)
+	case "/api/activate":
+		var wrap string
+		if f == nil || f.phase != "activate" || a.proof == "" || json.NewDecoder(r.Body).Decode(&wrap) != nil {
+			deny(w)
+			return
+		}
+		b, e := base64.RawURLEncoding.DecodeString(wrap)
+		if e != nil || len(b) != 102 {
+			deny(w)
+			return
+		}
+		delete(a.flows, id)
+		o := f.owner
+		o.Wrap = wrap
+		if o.save(false) != nil {
+			deny(w)
+			return
+		}
+		a.owner = o
+		a.proof = ""
+		a.locked = nil
+		respond(w, true)
+	default:
+		http.NotFound(w, r)
+	}
+}
+func mailbox(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/messages" {
+		entries, err := os.ReadDir("mail")
+		if err != nil {
+			http.Error(w, "Unavailable", 503)
+			return
+		}
+		names := []string{}
+		for i := len(entries) - 1; i >= 0; i-- {
+			if valid.MatchString(entries[i].Name()) {
+				names = append(names, entries[i].Name())
+			}
+		}
+		respond(w, names)
+		return
+	}
+	var name string
+	if json.NewDecoder(r.Body).Decode(&name) != nil || !valid.MatchString(name) || strings.Contains(name, "/") {
+		deny(w)
+		return
+	}
+	file, e := os.Open("mail/" + name)
+	if e != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	io.Copy(w, file)
+}

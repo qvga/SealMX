@@ -1,5 +1,9 @@
 # Reproduce the probes
 
+See [the deployed pilot](PILOT.md) for the current mail.example.test implementation, operating limits and verification. The original feasibility notes below describe the separate probes.
+
+## Original feasibility checkpoint
+
 Use Linux x86-64, MoonBit 0.1.20261126 with moonc v1.0.0-rc1+3c0520448, a C compiler, OpenSSL, age and age-keygen, Zstandard CLI, Python 3, Node 24, npm and Chrome. Use CHROME to override /usr/bin/google-chrome. Run without Python optimization so assertions execute. From the repository root run
 
 ```sh

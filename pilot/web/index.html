@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>SealMX · mail.example.test</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/bundle.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#14644e" />
+          <path
+            d="M6 10h20v13H6z M6 10l10 8 10-8"
+            stroke="white"
+            fill="none"
+            stroke-width="1.7"
+            stroke-linejoin="round"
+          />
+        </svg>
+        SealMX</strong
+      ><span>mail.example.test</span><button hidden id="lock">Lock</button>
+    </header>
+    <main>
+      <section id="gate">
+        <small>PRIVATE INBOX</small>
+        <h1 id="title">Mailbox locked</h1>
+        <p id="hint">Checking mailbox…</p>
+        <input
+          hidden
+          type="file"
+          id="key"
+          aria-label="Mailbox identity"
+        /><button hidden id="enter">Unlock with security key</button>
+      </section>
+      <p id="status" role="status"></p>
+      <section id="inbox" hidden>
+        <nav>
+          <div>
+            <h2>Inbox</h2>
+            <button id="refresh">Refresh</button>
+          </div>
+          <div id="list"></div>
+        </nav>
+        <article>
+          <button hidden id="download">Save encrypted archive</button>
+          <h2 id="subject">Select a message</h2>
+          <p id="meta"></p>
+          <pre id="body"></pre>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

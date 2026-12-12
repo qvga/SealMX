@@ -1,0 +1,144 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #1c302c;
+  background: #f6f7f3;
+  font: 16px/1.55 system-ui;
+}
+header,
+header strong,
+nav > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  background: white;
+  border-bottom: 1px solid #dfe4dd;
+  padding: 18px 5%;
+}
+header strong {
+  font-size: 21px;
+  letter-spacing: -0.7px;
+}
+header span {
+  margin-left: auto;
+  color: #526960;
+}
+main {
+  max-width: 1180px;
+  margin: auto;
+  padding: 3vw;
+}
+#gate {
+  max-width: 490px;
+  margin: 12vh auto 0;
+  padding: 40px;
+  background: white;
+  border: 1px solid #d8ded8;
+  border-radius: 16px;
+}
+small {
+  color: #17624f;
+  font-weight: 650;
+  letter-spacing: 0.13em;
+}
+h1 {
+  font-size: 32px;
+  letter-spacing: -1px;
+  margin: 10px 0;
+}
+p {
+  color: #53655d;
+}
+button,
+input {
+  font: inherit;
+  max-width: 100%;
+  margin: 5px 0;
+}
+button {
+  background: #14644e;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 9px 16px;
+  font-weight: 550;
+  font-size: 14px;
+}
+button:hover {
+  background: #104a3c;
+}
+button:disabled {
+  opacity: 0.55;
+}
+#enter {
+  width: 100%;
+  margin-top: 20px;
+  padding: 13px;
+}
+#status {
+  text-align: center;
+  color: #944120;
+}
+#inbox:not([hidden]) {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  background: white;
+  min-height: 70vh;
+  border: 1px solid #d8ded8;
+  border-radius: 12px;
+}
+nav,
+article {
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+nav {
+  border-right: 1px solid #ddd;
+}
+nav > div:first-child {
+  justify-content: space-between;
+}
+#list {
+  max-height: 65vh;
+  overflow: auto;
+}
+#list button {
+  display: block;
+  width: 100%;
+  background: #eef3ed;
+  color: #254038;
+  text-align: left;
+}
+#list button:hover,
+#list button.active {
+  background: #cee8dc;
+}
+pre {
+  white-space: pre-wrap;
+  font: inherit;
+}
+#meta {
+  white-space: pre-line;
+}
+#download {
+  float: right;
+}
+@media (max-width: 720px) {
+  #inbox:not([hidden]) {
+    display: block;
+  }
+  #list {
+    max-height: 25vh;
+  }
+  #gate {
+    padding: 24px;
+  }
+  nav {
+    border-bottom: 1px solid #ddd;
+  }
+}
