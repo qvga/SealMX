@@ -1,0 +1,107 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>SealMX · YubiKey check</title>
+<style>
+  body {
+    max-width: 38rem;
+    margin: 10vh auto;
+    padding: 2rem;
+    font: 18px/1.55 system-ui;
+    color: #172e31;
+    background: #f4f8f6;
+  }
+  small {
+    color: #286b61;
+    font-weight: 650;
+  }
+  h1 {
+    line-height: 1.15;
+  }
+  button {
+    font: inherit;
+    background: #15584c;
+    color: white;
+    padding: 0.7rem 1.3rem;
+    border: 0;
+    border-radius: 0.5rem;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.55;
+  }
+  output {
+    display: block;
+    margin: 1rem 0;
+    color: #733;
+  }
+</style>
+<small>SealMX / Disposable mailbox</small>
+<h1></h1>
+<p></p>
+<button disabled>Loading</button><output aria-live="polite"></output>
+<script type="module" src="/probe.js"></script>
+<script type="module">
+  const btn = document.querySelector("button");
+  const state = JSON.parse(
+    sessionStorage.getItem("test") || '{"ids":[],"verified":[]}',
+  );
+  const unlocking = state.ids.length === 2;
+  const number = (unlocking ? state.verified : state.ids).length + 1;
+  const done = state.verified.length === 2;
+  document.querySelector("h1").textContent = done
+    ? "Both keys unlocked the mailbox"
+    : (unlocking ? "Unlock with" : "Register") + " YubiKey " + number;
+  document.querySelector("p").textContent = done
+    ? "Both keys recovered the same identity and decrypted the message after reload. You can close this window."
+    : "Connect only key " +
+      number +
+      ". Choose USB security key. " +
+      (unlocking
+        ? "Approve the prompt to decrypt the test message."
+        : "Approve registration and then authentication. Chrome may ask you to touch the key twice.") +
+      " Enter your PIN only in the Chrome security prompt.";
+  btn.hidden = done;
+  btn.textContent = unlocking ? "Unlock test mailbox" : "Register test key";
+  while (!window.enroll)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  btn.disabled = false;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const out = document.querySelector("output");
+    out.textContent = "Waiting for Chrome and your security key…";
+    try {
+      if (unlocking) {
+        const pub = await window.unlock(state.ids[number - 1]);
+        if (number === 2 && pub !== state.verified[0])
+          throw Error("Mailbox mismatch");
+        state.verified.push(pub);
+      } else {
+        const id = await window.enroll(state.ids);
+        state.ids.push(id);
+      }
+      sessionStorage.setItem("test", JSON.stringify(state));
+      if (state.ids.length === 1) {
+        document.querySelector("h1").textContent = "Register YubiKey 2";
+        document.querySelector("p").textContent =
+          "Remove key 1 and insert key 2. Approve both prompts again. Keep this page open.";
+        out.textContent =
+          "Key 1 registered. Its unlock check comes after reload.";
+        btn.disabled = false;
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            state.ids.push(await window.enroll(state.ids));
+            sessionStorage.setItem("test", JSON.stringify(state));
+            location.reload();
+          } catch (e) {
+            out.textContent = e.message;
+            btn.disabled = false;
+          }
+        };
+      } else location.reload();
+    } catch (e) {
+      out.textContent = e.message;
+      btn.disabled = false;
+    }
+  };
+</script>

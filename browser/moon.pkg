@@ -1,0 +1,9 @@
+import {
+  "moonbitstack/moonzip",
+  "moonbitstack/moonzip/tar",
+  "moonbitstack/moonzip/zstd",
+}
+
+supported_targets = "+wasm-gc"
+
+pkgtype(kind: "foreign_library")
