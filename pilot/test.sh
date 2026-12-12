@@ -44,6 +44,7 @@ start
 python3 "$base/smtp_test.py"
 kill "$pid";wait "$pid";pid=
 SEALMX_TEST_BINARY="$base/sealmx" node "$base/test.mjs"
+export GOMEMLIMIT=140MiB GOMAXPROCS=2
 start
 test -s owner.json
 python3 "$base/load.py" "$pid"

@@ -535,7 +535,7 @@ function confirmDelete() {
     create(
       "p",
       permanent
-        ? "This removes the encrypted archive from the server. You cannot undo this. Backups may retain copies."
+        ? "Verify with your current security key to permanently remove this archive. Backups may retain copies."
         : "You can restore this message from Trash.",
     ),
   );
@@ -546,7 +546,18 @@ function confirmDelete() {
       yes.disabled = true;
       try {
         if (permanent) {
-          await api("purge", { name, version, confirm: "delete-permanently" });
+          const options = await api("keys/start", {
+            action: "purge",
+            target: name,
+            version,
+          });
+          if (!yes.isConnected || !modal.open || !identity) return;
+          const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(
+            options.publicKey,
+          );
+          const credential = await navigator.credentials.get({ publicKey });
+          if (!yes.isConnected || !modal.open || !identity) return;
+          await api("keys/verify", wire(credential));
           if (!identity) return;
           names = names.filter((n) => n !== name);
           flags.delete(name);

@@ -1,6 +1,6 @@
 module sealmx.local/pilot
 
-go 1.26.8
+go 1.26.12
 
 require (
 	filippo.io/age v1.4.0

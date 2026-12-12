@@ -7,6 +7,6 @@ One unprivileged Go process serves SMTP and loopback HTTP. Caddy terminates brow
 3. Publication requires successful encoder closure, file sync, close, exclusive rename and directory sync. Failure returns a temporary error. A directory-sync failure may leave a visible archive and a retry may duplicate mail.
 4. The owner authenticates using go-webauthn. An HTTP-only cookie grants temporary access to opaque archives and state. The browser selects the verified credential’s wrap and decrypts it locally. See [Security](SECURITY.md).
 5. A disposable browser worker checks the compressed frame and USTAR layout, calls MoonBit Wasm-GC to extract members, validates the digest, and parses MIME using PostalMime. The reader uses text nodes. The server sees access patterns, sizes and timestamps.
-6. Read, star and Trash flags share an age-encrypted snapshot with conditional updates. Permanent deletion checks the session and snapshot revision and synchronizes the directory.
+6. Read, star and Trash flags share an age-encrypted snapshot with conditional updates. Permanent deletion checks the session, a fresh WebAuthn assertion for the selected archive and the snapshot revision and synchronizes the directory.
 
 See [deployment](DEPLOYMENT.md), [threat model](THREAT-MODEL.md) and the [historical experiments](FEASIBILITY.md).

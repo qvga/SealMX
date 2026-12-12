@@ -155,30 +155,33 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(w)
 		return
 	}
-	prefs := p == "/api/preferences" || p == "/api/save" || p == "/api/purge"
-	if prefs {
-		cookieValue, e := r.Cookie(cookie)
-		if e != nil {
+	size := int64(32768)
+	if p == "/api/save" {
+		// Avoid buffering large unauthenticated requests. Check again after
+		// reading so logout or revocation during upload takes effect.
+		c, err := r.Cookie(cookie)
+		if err != nil {
 			deny(w)
 			return
 		}
 		a.Lock()
-		session := a.flows[cookieValue.Value]
+		session := a.flows[c.Value]
 		ok := session != nil && session.phase == "open" && time.Now().Before(session.expires)
 		a.Unlock()
 		if !ok {
 			deny(w)
 			return
 		}
-		size := int64(4096)
-		if p == "/api/save" {
-			size = 3 << 20
+		select {
+		case saving <- struct{}{}:
+			defer func() { <-saving }()
+		default:
+			http.Error(w, "Mailbox busy", 503)
+			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, size)
-		preferences(w, r)
-		return
+		size = 3 << 20
 	}
-	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32768))
+	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, size))
 	if err != nil {
 		deny(w)
 		return
@@ -187,7 +190,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.Lock()
 	now := time.Now()
 	for k, f := range a.flows {
-		if now.After(f.expires) {
+		if !now.Before(f.expires) {
 			delete(a.flows, k)
 		}
 	}
@@ -196,7 +199,27 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id = c.Value
 	}
 	f := a.flows[id]
-	if p == "/api/messages" || p == "/api/download" {
+	if p == "/api/save" {
+		if f == nil || f.phase != "open" {
+			a.Unlock()
+			deny(w)
+			return
+		}
+		defer a.Unlock()
+		var update struct{ Version, Blob string }
+		if json.Unmarshal(payload, &update) != nil {
+			deny(w)
+			return
+		}
+		writePreferences(w, stateUpdate{Version: update.Version, Blob: update.Blob})
+		return
+	}
+	if p == "/api/purge" {
+		a.Unlock()
+		deny(w)
+		return
+	}
+	if p == "/api/messages" || p == "/api/preferences" || p == "/api/download" {
 		allowed := f != nil && f.phase == "open"
 		a.Unlock()
 		if !allowed {
@@ -323,7 +346,25 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	}
 }
+
+// Both the full file list and encoded state can retain several MiB per
+// slow client. Hold capacity through the response write, outside the app lock.
+var reading = make(chan struct{}, 2)
+
 func mailbox(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/download" {
+		select {
+		case reading <- struct{}{}:
+			defer func() { <-reading }()
+		default:
+			http.Error(w, "Mailbox busy", 503)
+			return
+		}
+	}
+	if r.URL.Path == "/api/preferences" {
+		readPreferences(w)
+		return
+	}
 	if r.URL.Path == "/api/messages" {
 		entries, err := os.ReadDir("mail")
 		if err != nil {

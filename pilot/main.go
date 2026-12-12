@@ -33,6 +33,10 @@ var domain = os.Getenv("SEALMX_DOMAIN")
 const limit = 10 << 20
 
 var recipients []age.Recipient
+
+// Leave a receive slot beyond the four connections allowed to a single IP.
+// Only completed bodies compete for the quota and publication lock.
+var receiving = make(chan struct{}, 5)
 var busy = make(chan struct{}, 1)
 var retry = &smtp.SMTPError{Code: 451, Message: "Temporary mailbox failure"}
 
@@ -57,6 +61,21 @@ func (s *delivery) Rcpt(to string, _ *smtp.RcptOptions) error {
 }
 func (s *delivery) Data(r io.Reader) error {
 	select {
+	case receiving <- struct{}{}:
+		defer func() { <-receiving }()
+	default:
+		return retry
+	}
+	var body bytes.Buffer
+	_, err := body.ReadFrom(io.LimitReader(r, limit+1))
+	raw := body.Bytes()
+	if errors.Is(err, smtp.ErrDataTooLarge) || len(raw) > limit {
+		return smtp.ErrDataTooLarge
+	}
+	if err != nil || len(s.to) == 0 {
+		return retry
+	}
+	select {
 	case busy <- struct{}{}:
 		defer func() { <-busy }()
 	default:
@@ -67,13 +86,6 @@ func (s *delivery) Data(r io.Reader) error {
 	}
 	var stat unix.Statfs_t
 	if unix.Statfs("mail", &stat) != nil || stat.Bavail*uint64(stat.Bsize) < 2<<30 || stat.Ffree < 8192 {
-		return retry
-	}
-	raw, err := io.ReadAll(io.LimitReader(r, limit+1))
-	if errors.Is(err, smtp.ErrDataTooLarge) || len(raw) > limit {
-		return smtp.ErrDataTooLarge
-	}
-	if err != nil || len(s.to) == 0 {
 		return retry
 	}
 	state, secured := s.c.TLSConnectionState()

@@ -4,44 +4,49 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
-	"sync"
 )
 
 // Opaque client-encrypted state. A stale browser must not silently overwrite
 // another device's changes or permanently remove a message restored elsewhere.
-var stateMu sync.Mutex
+var saving = make(chan struct{}, 1)
+
+type stateUpdate struct{ Version, Blob, Name string }
 
 const statePath = "mailbox.age"
 
-func preferences(w http.ResponseWriter, r *http.Request) {
-	stateMu.Lock()
-	defer stateMu.Unlock()
+func loadPreferences(w http.ResponseWriter) ([]byte, string) {
 	data, err := os.ReadFile(statePath)
 	if err != nil && !os.IsNotExist(err) {
 		http.Error(w, "State unavailable", 503)
-		return
+		return nil, ""
 	}
 	sum := sha256.Sum256(data)
-	revision := hex.EncodeToString(sum[:])
-	if r.URL.Path == "/api/preferences" {
+	return data, hex.EncodeToString(sum[:])
+}
+
+// Atomic publication makes an unlocked snapshot safe for readers.
+func readPreferences(w http.ResponseWriter) {
+	data, revision := loadPreferences(w)
+	if revision != "" {
 		respond(w, map[string]string{"version": revision, "blob": base64.StdEncoding.EncodeToString(data)})
-		return
 	}
-	var update struct{ Version, Blob, Name, Confirm string }
-	if json.NewDecoder(r.Body).Decode(&update) != nil {
-		deny(w)
+}
+
+// Caller holds the app lock. Only a verified ceremony can supply a name.
+func writePreferences(w http.ResponseWriter, update stateUpdate) {
+	data, revision := loadPreferences(w)
+	if revision == "" {
 		return
 	}
 	if update.Version != revision {
 		http.Error(w, "Mailbox changed", 409)
 		return
 	}
-	if r.URL.Path == "/api/purge" {
-		if len(data) == 0 || !valid.MatchString(update.Name) || update.Confirm != "delete-permanently" {
+	if update.Name != "" {
+		if len(data) == 0 || !valid.MatchString(update.Name) {
 			deny(w)
 			return
 		}
@@ -62,7 +67,7 @@ func preferences(w http.ResponseWriter, r *http.Request) {
 		path := "mail/" + update.Name
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() {
-			http.NotFound(w, r)
+			http.Error(w, "Not found", 404)
 			return
 		}
 		if os.Remove(path) != nil {

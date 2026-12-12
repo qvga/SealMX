@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+# Use the security rebuild only while the original package remains installed.
+if sha256sum --status -c /usr/local/lib/sealmx/caddy-package.sha256; then
+    exec /usr/local/lib/sealmx/caddy "$@"
+fi
+exec /usr/bin/caddy "$@"

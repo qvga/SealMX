@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,6 +42,14 @@ func TestStateAndDeletion(t *testing.T) {
 	for _, path := range []string{"save", "preferences", "purge"} {
 		call(path, nil, false, 403)
 	}
+	for range cap(reading) {
+		reading <- struct{}{}
+	}
+	call("preferences", nil, true, 503)
+	call("messages", nil, true, 503)
+	for range cap(reading) {
+		<-reading
+	}
 	var snapshot map[string]string
 	if json.Unmarshal([]byte(call("preferences", nil, true, 200)), &snapshot) != nil {
 		t.Fatal("state")
@@ -51,25 +60,64 @@ func TestStateAndDeletion(t *testing.T) {
 		t.Fatal("version")
 	}
 	call("save", snapshot, true, 409)
-	purge := map[string]string{"version": snapshot["version"], "name": name, "confirm": "delete-permanently"}
-	call("purge", purge, true, 409)
+	purge := func(target, revision string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		writePreferences(w, stateUpdate{Name: target, Version: revision})
+		if w.Code != want {
+			t.Fatalf("verified purge wanted %d got %d", want, w.Code)
+		}
+	}
+	purge(name, snapshot["version"], 409)
 	var latest map[string]string
 	if json.Unmarshal([]byte(call("preferences", nil, true, 200)), &latest) != nil || latest["version"] != version || latest["blob"] != snapshot["blob"] {
 		t.Fatal("stale edit changed state")
 	}
-	purge["version"] = version
-	purge["name"] = "../" + name
-	call("purge", purge, true, 403)
-	purge["name"] = name
-	purge["confirm"] = ""
-	call("purge", purge, true, 403)
+	purge("../"+name, version, 403)
+	request := map[string]string{"version": version, "name": name, "confirm": "delete-permanently"}
+	call("purge", request, true, 403)
+	call("save", request, true, 403)
 	if _, err := os.Stat("mail/" + name); err != nil {
-		t.Fatal("deleted without consent")
+		t.Fatal("deleted without fresh verification")
 	}
-	purge["confirm"] = "delete-permanently"
-	call("purge", purge, true, 200)
+	purge(name, version, 200)
 	if count != 0 || usage != 0 {
 		t.Fatal("quota not reclaimed")
 	}
-	call("purge", purge, true, 404)
+	purge(name, version, 404)
+}
+
+func TestLogoutDuringSave(t *testing.T) {
+	t.Chdir(t.TempDir())
+	a := app{flows: map[string]*flow{"test": {phase: "open", expires: time.Now().Add(time.Minute)}}}
+	body, input := io.Pipe()
+	defer input.Close()
+	request := func(path string, reader io.Reader) int {
+		r := httptest.NewRequest("POST", origin+"/api/"+path, reader)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Origin", origin)
+		r.AddCookie(&http.Cookie{Name: cookie, Value: "test"})
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		return w.Code
+	}
+	result := make(chan int, 1)
+	go func() { defer body.Close(); result <- request("save", body) }()
+	_, revision := loadPreferences(httptest.NewRecorder())
+	if _, err := io.WriteString(input, `{"version":"`+revision+`","blob":"`); err != nil {
+		t.Fatal(err)
+	}
+	if request("logout", nil) != 200 {
+		t.Fatal("logout failed")
+	}
+	if _, err := io.WriteString(input, base64.StdEncoding.EncodeToString(make([]byte, 80))+`"}`); err != nil {
+		t.Fatal(err)
+	}
+	input.Close()
+	if <-result != 403 {
+		t.Fatal("revoked session could finish saving")
+	}
+	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
+		t.Fatal("unexpected state after logout")
+	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -87,11 +88,11 @@ func (o owner) record(key *wa.Credential, now time.Time) (owner, string, bool) {
 }
 
 type change struct {
-	Action, Target, Label string
-	phase                 string
-	expires               time.Time
-	challenge             *wa.SessionData
-	pending               slot
+	Action, Target, Label, Version string
+	phase                          string
+	expires                        time.Time
+	challenge                      *wa.SessionData
+	pending                        slot
 }
 
 func (c *change) advance(phase string, s *wa.SessionData, now time.Time) {
@@ -100,6 +101,10 @@ func (c *change) advance(phase string, s *wa.SessionData, now time.Time) {
 	c.expires = now.Add(3 * time.Minute)
 }
 func (c *change) valid(o owner, active string) bool {
+	if c.Action == "purge" {
+		_, err := hex.DecodeString(c.Version)
+		return valid.MatchString(c.Target) && len(c.Version) == 64 && err == nil
+	}
 	if c.Action == "remove" {
 		return c.Target != active && o.find(c.Target) >= 0 && len(o.Keys) > 1
 	}
@@ -170,6 +175,10 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request, f *flow, now time.T
 			return
 		}
 		a.owner = o
+		if c.Action == "purge" {
+			writePreferences(w, stateUpdate{Version: c.Version, Name: c.Target})
+			return
+		}
 		if c.Action != "add" {
 			n := o.copy()
 			i := n.find(c.Target)
