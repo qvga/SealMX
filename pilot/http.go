@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"crypto/subtle"
 	"embed"
-
 	"encoding/json"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +23,30 @@ import (
 //go:embed web/*
 var assets embed.FS
 var valid = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-[a-f0-9]{32}\.tar\.zst\.age$`)
+
+const sourceRepository = "https://github.com/qvga/SealMX"
+
+var sourceURL = func() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return sourceRepository
+	}
+	var revision string
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			if setting.Value == "true" {
+				return sourceRepository
+			}
+		}
+	}
+	if revision != "" {
+		return sourceRepository + "/tree/" + revision
+	}
+	return sourceRepository
+}()
 
 func (o owner) WebAuthnID() []byte          { return []byte("sealmx-owner-v1") }
 func (o owner) WebAuthnName() string        { return "owner@" + domain }
@@ -105,23 +129,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	p := r.URL.Path
 	if r.Method == "GET" {
-		if p == "/source.tar.gz" || p == "/notices.txt" {
-			if p == "/source.tar.gz" {
-				h.Set("Content-Type", "application/gzip")
-				h.Set("Content-Disposition", "attachment; filename=sealmx-source.tar.gz")
-			} else {
-				h.Set("Content-Type", "text/plain; charset=utf-8")
-			}
-			file, e := assets.Open("web" + p)
-			if e != nil {
-				http.NotFound(w, r)
-				return
-			}
-			defer file.Close()
-			io.Copy(w, file)
+		if p == "/source.tar.gz" {
+			http.Redirect(w, r, sourceURL, http.StatusFound)
 			return
 		}
-		types := map[string]string{"/": "text/html; charset=utf-8", "/bundle.js": "text/javascript", "/style.css": "text/css", "/reader.wasm": "application/wasm", "/worker.js": "text/javascript"}
+		types := map[string]string{"/": "text/html; charset=utf-8", "/bundle.js": "text/javascript", "/style.css": "text/css", "/reader.wasm": "application/wasm", "/worker.js": "text/javascript", "/notices.txt": "text/plain; charset=utf-8"}
 		if t, ok := types[p]; ok {
 			if p == "/" {
 				p = "/index.html"
@@ -130,6 +142,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if e != nil {
 				http.NotFound(w, r)
 				return
+			}
+			if p == "/index.html" {
+				b = bytes.Replace(b, []byte(`href="`+sourceRepository+`"`), []byte(`href="`+sourceURL+`"`), 1)
 			}
 			h.Set("Content-Type", t)
 			w.Write(b)

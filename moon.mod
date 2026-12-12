@@ -10,4 +10,4 @@ import {
   "moonbitstack/moonzip@0.5.0",
 }
 
-license = "AGPL-3.0-only"
+license = "Apache-2.0"

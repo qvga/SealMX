@@ -4,4 +4,4 @@ The receiver reads its domain at runtime. The browser derives the PRF salt from 
 
 Each credential stores one independent authenticated wrap of the mailbox identity. Select by the ID returned by verified WebAuthn login. An enrolled key can authorize a change only from an active session and after fresh verification. Keep pending enrollment in that session and commit against the current owner record after verifying the new credential. Revocation removes its wrap and sessions. The active key cannot remove itself.
 
-The AGPL source offer uses an explicit file manifest to avoid publishing the repository history, build machine paths or runtime state. Dependency license notices are assembled during the build. Review the manifest when adding or moving files.
+The initial pilot served a source archive built from an explicit file manifest. The public release links to the matching GitHub revision and serves dependency license notices separately.

@@ -21,4 +21,4 @@ tests/run.sh
 
 ## License
 
-Copyright 2026 SealMX contributors. Original SealMX code is licensed under the [GNU Affero General Public License, version 3 only](LICENSE), SPDX identifier AGPL-3.0-only. The pilot offers its matching source at /source.tar.gz and its [third-party license notices](THIRD_PARTY.md) at /notices.txt. Keep these links available in network deployments and include changes and build instructions in the source offer.
+Copyright 2026 SealMX contributors. Original SealMX code is licensed under the [Apache License, Version 2.0](LICENSE), SPDX identifier Apache-2.0. The pilot links to its source on GitHub and serves [third-party license notices](THIRD_PARTY.md) at /notices.txt. See [Deployment](docs/DEPLOYMENT.md) for source links in modified deployments.

@@ -12,7 +12,7 @@ tests/run.sh
 npm audit
 ```
 
-The build produces pilot/sealmx with a Wasm-GC reader, bundled scripts, source offer and upstream notices. The pilot suite runs Go static checks and tests, generates temporary TLS and age keys, and exercises SMTP, archive recovery and a local HTTPS browser harness. It uses the reserved mail.example.test domain. Never point it at a live mailbox.
+The build produces pilot/sealmx with a Wasm-GC reader, bundled scripts, a GitHub source link and upstream notices. The pilot suite runs Go static checks and tests, generates temporary TLS and age keys, and exercises SMTP, archive recovery and a local HTTPS browser harness. It uses the reserved mail.example.test domain. Never point it at a live mailbox.
 
 The browser test converts disposable state to the legacy format, restarts the server and unlocks with that credential. It adds two virtual security keys and tests three independent unlocks, unsupported PRF, rename and removal. It also checks stale setup, message reading, source downloads, attachments, lock cleanup and Trash. The tests do not attest physical hardware or establish production security. Use an isolated test deployment for physical multi-key acceptance.
 

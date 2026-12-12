@@ -1,0 +1,31 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: pilot/go.mod
+          cache-dependency-path: pilot/go.sum
+      - name: Check Go code
+        working-directory: pilot
+        run: |
+          go vet ./...
+          go test ./...
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test archive validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd
+          node pilot/format.test.mjs

@@ -9,5 +9,5 @@
     "playwright-core": "1.66.0",
     "postal-mime": "4.2.1"
   },
-  "license": "AGPL-3.0-only"
+  "license": "Apache-2.0"
 }
