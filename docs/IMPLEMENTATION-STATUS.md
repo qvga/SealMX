@@ -12,3 +12,5 @@ The active implementation is the single-owner Go, Rust and MoonBit [pilot](PILOT
 The verified deployment platform is Linux x86-64. ARM64 execution was waived. The operator confirmed external delivery and initial credential enrollment. Multi-key pilot coverage uses virtual authenticators. The two physical-key experiment used a different development harness. See [Testing](TESTING.md).
 
 [Received-mail tags](MESSAGE-TAGS.md) show receipt-time authentication, TLS details, archive integrity and declared MIME protection. Previously stored messages are never rechecked.
+
+[Optional Nostr notifications](PILOT.md#settings--nostr-notifications) use NIP-17 encrypted DMs with a server-generated sender. Fixture coverage includes a local TLS relay, recipient decryption and virtual security-key settings changes. Public relay interoperability remains unverified.

@@ -273,6 +273,14 @@ try {
   };
   await click("Settings");
   await page.getByText("Original key", { exact: false }).first().waitFor();
+  const notify = page.getByLabel("Notify me of new mail");
+  assert.equal(await notify.isChecked(), false);
+  await notify.check();
+  await page.getByLabel("Recipient npub").fill("npub10xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqpkge6d");
+  await page.getByLabel("Nostr relays").fill("wss://relay.example.test");
+  await click("Verify Nostr changes");
+  await page.getByText("Nostr notifications enabled.").waitFor();
+  const sender = await page.getByText(/^Sender · npub1/).textContent();
   const checkDelivery = (other) => execFileSync("python3", ["-c", `
 import smtplib
 with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
@@ -307,6 +315,11 @@ with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
   await page.reload();
   await page.locator("#enter").click();
   await click("Settings");
+  assert.ok(await notify.isChecked());
+  assert.equal(await page.getByText(/^Sender · npub1/).textContent(), sender);
+  await notify.uncheck();
+  await click("Verify Nostr changes");
+  await page.getByText("Nostr notifications disabled.").waitFor();
   assert.equal(await mode.inputValue(), "approved");
   await mode.selectOption("all");
   await saveDelivery.click();

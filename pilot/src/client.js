@@ -601,6 +601,9 @@ el("settings").onclick = () => {
   const delivery = create("section", null, "key-settings delivery");
   panel.append(delivery);
   showDelivery(delivery);
+  const alerts = create("section", null, "key-settings delivery");
+  panel.append(alerts);
+  showAlerts(alerts);
   const theme = create("select");
   theme.setAttribute("aria-label", "Appearance");
   for (const option of ["System", "Light", "Dark"])
@@ -1009,4 +1012,73 @@ function editKey(box, action, target) {
   controls.append(cancel, proceed);
   box.append(status, controls);
   if (!remove) input.focus();
+}
+
+async function showAlerts(box) {
+  box.append(create("h3", "Nostr notifications"));
+  let saved;
+  try {
+    saved = await api("keys/alerts");
+  } catch {
+    box.append(create("p", "Nostr settings unavailable."));
+    return;
+  }
+  const enabled = create("input");
+  enabled.type = "checkbox";
+  enabled.checked = saved.enabled;
+  const toggle = create("label");
+  toggle.append(enabled, " Notify me of new mail");
+  const recipient = create("input");
+  recipient.placeholder = "npub1…";
+  recipient.setAttribute("aria-label", "Recipient npub");
+  recipient.value = saved.recipient;
+  const relays = create("textarea");
+  relays.rows = 3;
+  relays.placeholder = "wss://relay.example.com";
+  relays.setAttribute("aria-label", "Nostr relays");
+  relays.value = saved.relays.join("\n");
+  const sender = create("p");
+  const status = create("p");
+  status.setAttribute("role", "status");
+  const save = button("Verify Nostr changes", commit, "primary");
+  box.append(toggle, create("p", "Encrypted DMs include only a new mail notice and the arrival time in UTC. Relays can see your recipient key and connection time."),
+    sender, create("small", "Recipient npub"), recipient,
+    create("small", "Inbox relays (up to 5, one wss:// URL per line)"), relays, save, status);
+  const urls = () => relays.value.split("\n").map(s => s.trim()).filter(Boolean);
+  function update() {
+    sender.textContent = saved.sender ? "Sender · " + saved.sender :
+      "SealMX generates a dedicated sender key when you enable notifications.";
+    recipient.disabled = relays.disabled = !enabled.checked;
+    save.disabled = enabled.checked ? !/^npub1[a-z0-9]{58}$/.test(recipient.value.trim()) ||
+      !urls().length || urls().length > 5 || urls().some(s => !s.startsWith("wss://")) : !saved.enabled;
+  }
+  enabled.onchange = recipient.oninput = relays.oninput = update;
+  update();
+  async function commit() {
+    const alerts = {
+      enabled: enabled.checked,
+      recipient: enabled.checked ? recipient.value.trim() : saved.recipient,
+      relays: enabled.checked ? urls() : saved.relays,
+      revision: saved.revision,
+    };
+    save.disabled = enabled.disabled = recipient.disabled = relays.disabled = true;
+    status.textContent = "Verify with your security key.";
+    try {
+      const options = await api("keys/start", { action: "alerts", alerts });
+      if (!box.isConnected || !modal.open || !identity) return;
+      const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey);
+      const credential = await navigator.credentials.get({ publicKey });
+      if (!box.isConnected || !modal.open || !identity) return;
+      saved = await api("keys/verify", wire(credential));
+      recipient.value = saved.recipient;
+      relays.value = saved.relays.join("\n");
+      status.textContent = saved.enabled ? "Nostr notifications enabled." : "Nostr notifications disabled.";
+    } catch (e) {
+      status.textContent = e.name === "NotAllowedError" ? "Verification cancelled." :
+        "Check the npub and public relay URLs, then reopen Settings to verify the saved configuration.";
+    } finally {
+      enabled.disabled = false;
+      update();
+    }
+  }
 }

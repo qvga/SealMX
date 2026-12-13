@@ -125,6 +125,7 @@ func (s *delivery) Data(r io.Reader) error {
 		log.Print("Archive commit failed")
 		return retry
 	}
+	s.app.notify(now)
 	return nil
 }
 func archive(f io.Writer, raw, meta []byte) error {

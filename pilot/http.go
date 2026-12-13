@@ -66,6 +66,8 @@ type flow struct {
 }
 type app struct {
 	sync.Mutex
+	alerts   atomic.Pointer[alertConfig]
+	jobs     chan alertJob
 	delivery atomic.Pointer[deliveryPolicy]
 	auth     *wa.WebAuthn
 	owner    owner
@@ -90,6 +92,7 @@ func newApp() *app {
 		log.Fatal("unable to load delivery policy")
 	}
 	a.delivery.Store(policy)
+	a.startAlerts()
 	raw, err := os.ReadFile("owner.json")
 	if err == nil {
 		if !a.owner.load(raw, os.Getenv("MAILBOX")) {

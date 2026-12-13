@@ -797,3 +797,4 @@ select {
     margin-bottom: 8px;
   }
 }
+.key-settings input[type="checkbox"] { width: auto; vertical-align: middle; }

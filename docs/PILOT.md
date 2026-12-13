@@ -16,6 +16,14 @@ Catch-all accepts every supported address at the configured domain. Choose **App
 
 The list accepts 1–256 distinct ASCII names, each up to 64 characters. Matching ignores case. Dots and plus aliases are literal. A star is a literal character, never a wildcard. Switching back to catch-all retains the saved list. New SMTP recipient checks use the saved rules immediately. Other recipients receive a permanent rejection. Existing messages and recipients already accepted in a transaction are unaffected.
 
+## Settings → Nostr notifications
+
+Alerts start off. Check **Notify me of new mail**, enter your public `npub` and add up to five public `wss://` inbox relays your NIP-17 client reads, one per line. Choose **Verify Nostr changes** and use your current security key. SealMX generates a dedicated sender on first enable. Check its displayed npub when accepting a message request. To turn alerts off, uncheck the box and verify again. Your sender and relay settings are retained.
+
+Each newly archived message triggers an encrypted DM containing only “New mail arrived at” and the UTC receipt timestamp. Relays can see the recipient public key, server IP and transmission timing. The server stores its separate signing secret, recipient and relay list in the owner-only file `nostr.json`. Protect it in backups. The browser receives only the public sender key.
+
+Delivery is best effort. SealMX skips obsolete queued alerts and cancels outstanding sends on settings changes. Already transmitted events cannot be recalled. A full queue, restart, timeout or relay rejection can drop an alert. There are no retries or relay authentication. Mail acceptance is independent of notification delivery.
+
 ## Inbox
 
 Open a message to see its [delivery tags](MESSAGE-TAGS.md). Expand Delivery details to inspect the last SMTP hop, authentication evidence and archive digest. Missing historical checks remain unchecked.
