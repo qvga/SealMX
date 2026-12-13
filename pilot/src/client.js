@@ -595,6 +595,9 @@ el("settings").onclick = () => {
   const keys = create("section", null, "key-settings");
   panel.append(keys);
   showKeys(keys);
+  const delivery = create("section", null, "key-settings delivery");
+  panel.append(delivery);
+  showDelivery(delivery);
   const theme = create("select");
   theme.setAttribute("aria-label", "Appearance");
   for (const option of ["System", "Light", "Dark"])
@@ -767,6 +770,106 @@ async function unwrap(options, secret, prefix) {
     await api(prefix + "activate", b64([...iv, ...wrapped]));
   }
   return recovered;
+}
+
+async function showDelivery(box) {
+  const host = location.hostname;
+  box.append(create("h3", "Incoming mail"));
+  let saved;
+  try {
+    saved = await api("keys/delivery");
+  } catch {
+    box.append(create("p", "Reopen Settings to load delivery rules."));
+    return;
+  }
+  if (!box.isConnected) return;
+  const mode = create("select");
+  mode.setAttribute("aria-label", "Delivery mode");
+  mode.add(new Option("Catch-all", "all"));
+  mode.add(new Option("Approved addresses only", "approved"));
+  mode.value = saved.mode;
+  const description = create("p");
+  const editor = create("div");
+  const input = create("textarea");
+  input.setAttribute("aria-label", "Approved addresses");
+  input.spellcheck = false;
+  input.autocapitalize = "none";
+  input.rows = 4;
+  input.placeholder = "hello\nbilling@" + host;
+  input.value = saved.addresses.join("\n");
+  const count = create("small");
+  editor.append(
+    create("p", "Type names or paste full addresses, separated by commas or new lines. Include each +alias separately."),
+    input,
+    count,
+  );
+  const status = create("p");
+  status.setAttribute("role", "status");
+  const save = button("Verify and save", commit, "primary");
+  box.append(mode, description, editor, save, status);
+
+  function addresses() {
+    const names = new Set();
+    for (const value of input.value.split(/[\r\n,;]+/).map((s) => s.trim()).filter(Boolean)) {
+      const parts = value.split("@");
+      if (parts.length > 2 || (parts.length === 2 && parts[1].toLowerCase() !== host))
+        throw Error("Use addresses at " + host + " only.");
+      const name = parts[0];
+      if (!/^[a-zA-Z0-9!#$%&'*+/=?^_`{|}~.-]{1,64}$/.test(name) ||
+          name.startsWith(".") || name.endsWith(".") || name.includes(".."))
+        throw Error("Check this address: " + value.slice(0, 80));
+      names.add(name.toLowerCase());
+    }
+    if (!names.size) throw Error("Add at least one approved address.");
+    if (names.size > 256) throw Error("Use up to 256 approved addresses.");
+    return [...names].sort();
+  }
+  function update() {
+    const all = mode.value === "all";
+    editor.hidden = all;
+    description.textContent = all
+      ? "Accept mail for every address at " + host + ". Your saved list is kept."
+      : "Reject mail to all other addresses at " + host + ".";
+    status.textContent = "";
+    try {
+      const list = all ? saved.addresses : addresses();
+      count.textContent = list.length + " of 256 approved · Case-insensitive";
+      save.disabled = mode.value === saved.mode &&
+        JSON.stringify(list) === JSON.stringify(saved.addresses);
+    } catch (e) {
+      count.textContent = e.message;
+      save.disabled = true;
+    }
+  }
+  async function commit() {
+    const delivery = {
+      mode: mode.value,
+      addresses: mode.value === "all" ? saved.addresses : addresses(),
+      revision: saved.revision,
+    };
+    save.disabled = mode.disabled = input.disabled = true;
+    status.textContent = "Verify with the key you used to unlock this mailbox.";
+    try {
+      const options = await api("keys/start", { action: "delivery", delivery });
+      if (!box.isConnected || !modal.open || !identity) return;
+      const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey);
+      const credential = await navigator.credentials.get({ publicKey });
+      if (!box.isConnected || !modal.open || !identity) return;
+      saved = await api("keys/verify", wire(credential));
+      input.value = saved.addresses.join("\n");
+      update();
+      status.textContent = "Delivery settings saved.";
+    } catch (e) {
+      update();
+      status.textContent = e.name === "NotAllowedError"
+        ? "Verification cancelled. Your changes were not saved."
+        : "Reopen Settings to check the latest delivery rules and try again.";
+    } finally {
+      mode.disabled = input.disabled = false;
+    }
+  }
+  mode.onchange = input.oninput = update;
+  update();
 }
 
 async function showKeys(box) {

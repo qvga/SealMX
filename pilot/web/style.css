@@ -739,3 +739,31 @@ select {
   color: var(--muted);
   text-underline-offset: 3px;
 }
+#panel .delivery select {
+  width: 100%;
+  margin: 0 0 10px;
+  background: var(--paper);
+}
+.delivery p,
+.delivery small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.delivery p:not(:empty) {
+  margin: 8px 0;
+}
+.delivery textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: inherit;
+  font: 14px/1.6 monospace;
+  resize: vertical;
+}
+.delivery button {
+  margin-top: 12px;
+}

@@ -89,6 +89,7 @@ func (o owner) record(key *wa.Credential, now time.Time) (owner, string, bool) {
 
 type change struct {
 	Action, Target, Label, Version string
+	Delivery                       *deliveryPolicy
 	phase                          string
 	expires                        time.Time
 	challenge                      *wa.SessionData
@@ -101,6 +102,9 @@ func (c *change) advance(phase string, s *wa.SessionData, now time.Time) {
 	c.expires = now.Add(3 * time.Minute)
 }
 func (c *change) valid(o owner, active string) bool {
+	if c.Action == "delivery" {
+		return c.Delivery.valid()
+	}
 	if c.Action == "purge" {
 		_, err := hex.DecodeString(c.Version)
 		return valid.MatchString(c.Target) && len(c.Version) == 64 && err == nil
@@ -128,6 +132,10 @@ func (c *change) valid(o owner, active string) bool {
 func (a *app) manage(w http.ResponseWriter, r *http.Request, f *flow, now time.Time) {
 	if f == nil || f.phase != "open" || a.owner.find(f.active) < 0 {
 		deny(w)
+		return
+	}
+	if r.URL.Path == "/api/keys/delivery" {
+		respond(w, a.delivery.Load())
 		return
 	}
 	if r.URL.Path == "/api/keys" {
@@ -175,6 +183,10 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request, f *flow, now time.T
 			return
 		}
 		a.owner = o
+		if c.Action == "delivery" {
+			a.saveDelivery(w, c.Delivery)
+			return
+		}
 		if c.Action == "purge" {
 			writePreferences(w, stateUpdate{Version: c.Version, Name: c.Target})
 			return

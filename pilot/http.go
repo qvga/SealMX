@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"filippo.io/age"
@@ -65,12 +66,13 @@ type flow struct {
 }
 type app struct {
 	sync.Mutex
-	auth   *wa.WebAuthn
-	owner  owner
-	proof  string
-	locked []byte
-	flows  map[string]*flow
-	limits map[string]budget
+	delivery atomic.Pointer[deliveryPolicy]
+	auth     *wa.WebAuthn
+	owner    owner
+	proof    string
+	locked   []byte
+	flows    map[string]*flow
+	limits   map[string]budget
 }
 
 var origin = "https://" + domain
@@ -83,6 +85,11 @@ func newApp() *app {
 		log.Fatal(err)
 	}
 	a := &app{auth: auth, limits: map[string]budget{}, flows: map[string]*flow{}}
+	policy, err := loadDelivery()
+	if err != nil {
+		log.Fatal("unable to load delivery policy")
+	}
+	a.delivery.Store(policy)
 	raw, err := os.ReadFile("owner.json")
 	if err == nil {
 		if !a.owner.load(raw, os.Getenv("MAILBOX")) {

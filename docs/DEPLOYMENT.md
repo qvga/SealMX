@@ -17,7 +17,7 @@ age-keygen -o "$dir/mailbox.agekey"
 # age-keygen -o "$dir/recovery.agekey"
 ```
 
-3. Configure an A record for the host. Configure an MX on the receiving domain with priority 10 pointing to that hostname as a fully qualified name with a trailing dot. Add AAAA only after verifying IPv6 delivery. The receiver accepts one configured domain with catch-all policy.
+3. Configure an A record for the host. Configure an MX on the receiving domain with priority 10 pointing to that hostname as a fully qualified name with a trailing dot. Add AAAA only after verifying IPv6 delivery. The receiver accepts one configured domain. Catch-all is the default. Configure [approved addresses](PILOT.md#settings--incoming-mail) before opening port 25 if required.
 4. Configure Caddy for that hostname with HTTPS and reverse_proxy 127.0.0.1:8080. The certificate timer expects Caddy's Let's Encrypt files under /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/HOST/HOST.crt and HOST.key. Adapt pilot/deploy/cert.sh if the issuer or layout differs. Keep the upstream private.
 5. Run pilot/deploy.sh from the build machine with SEALMX_DOMAIN exported. Only public recipients, the hostname, service files and the binary are transferred. On upgrade the installer checks the mailbox recipient and retains the server’s optional recipients and SMTP bind setting. Keep the hostname unchanged for existing credentials. A restart ends active sessions.
 6. Verify systemctl status sealmx and sealmx-cert.timer. Complete [owner setup](PILOT.md). Test synthetic delivery over loopback on port 2525. Verify the encrypted download using each configured identity offline.

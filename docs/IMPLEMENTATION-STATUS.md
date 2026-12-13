@@ -4,9 +4,11 @@ The active implementation is the single-owner Go and MoonBit [pilot](PILOT.md). 
 
 | Area | Implemented | Outstanding |
 | --- | --- | --- |
-| Ingress | One domain, catch-all, opportunistic STARTTLS, SMTP envelope, raw message preservation, durable age archives | Domain and recipient allowlists, more abuse controls, full protocol matrix |
+| Ingress | One domain, catch-all or approved addresses, opportunistic STARTTLS, SMTP envelope, raw message preservation, durable age archives | Multiple domains, more abuse controls, full protocol matrix |
 | Identity | Local provisioning, one or more archive recipients, multiple PRF credentials, rename and removal, session expiry | Guided recovery and key rotation, wider hardware and browser testing |
 | Inbox | Plain text, attachment and archive downloads, source viewer, encrypted read/star/Trash state, local preview search | Full-text indexing, large mailbox pagination, safe HTML rendering |
 | Operations | Linux systemd, Caddy, public source offer, resource limits and fixture tests | Independent audit, power-loss and restore drills, sustained load tests, isolated frontend |
 
 The verified deployment platform is Linux x86-64. ARM64 execution was waived. The operator confirmed external delivery and initial credential enrollment. Multi-key pilot coverage uses virtual authenticators. The two physical-key experiment used a different development harness. See [Testing](TESTING.md).
+
+[Received-mail tag research](MESSAGE-TAGS.md) distinguishes stored delivery facts from proposed sender authentication checks.

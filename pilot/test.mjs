@@ -1,6 +1,6 @@
 import https from "node:https";
 import http from "node:http";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -260,6 +260,46 @@ try {
   };
   await click("Settings");
   await page.getByText("Original key", { exact: false }).first().waitFor();
+  const checkDelivery = (other) => execFileSync("python3", ["-c", `
+import smtplib
+with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
+    client.ehlo()
+    assert client.mail("")[0] == 250
+    assert client.rcpt("Sales@mail.example.test")[0] == 250
+    assert client.rcpt("sales+eu@mail.example.test")[0] == 250
+    assert client.rcpt("unknown@mail.example.test")[0] == ${other}
+    assert client.rcpt("sales@other.test")[0] == 550
+    client.rset()
+`]);
+  const mode = page.getByLabel("Delivery mode");
+  const approved = page.getByLabel("Approved addresses", { exact: true });
+  const saveDelivery = page.getByRole("button", { name: "Verify and save" });
+  assert.equal(await mode.inputValue(), "all");
+  await mode.selectOption("approved");
+  assert.ok(await saveDelivery.isDisabled());
+  await approved.fill("first last");
+  assert.ok(await saveDelivery.isDisabled());
+  await approved.fill("sales@other.test");
+  assert.ok(await saveDelivery.isDisabled());
+  await approved.fill("Sales, sales+eu@mail.example.test\nSALES");
+  checkDelivery(250);
+  await saveDelivery.click();
+  await page.getByText("Delivery settings saved.").waitFor();
+  assert.equal(await approved.inputValue(), "sales\nsales+eu");
+  checkDelivery(550);
+  await click("Close");
+  await stopBackend();
+  await startBackend();
+  checkDelivery(550);
+  await page.reload();
+  await page.locator("#enter").click();
+  await click("Settings");
+  assert.equal(await mode.inputValue(), "approved");
+  await mode.selectOption("all");
+  await saveDelivery.click();
+  await page.getByText("Delivery settings saved.").waitFor();
+  checkDelivery(250);
+  console.log("Verified delivery changes, persistence and SMTP recipient checks passed");
   await begin("Unsupported");
   const bad = await add(false);
   await click("Register new key");

@@ -43,6 +43,7 @@ var retry = &smtp.SMTPError{Code: 451, Message: "Temporary mailbox failure"}
 func random() string { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 
 type delivery struct {
+	app  *app
 	c    *smtp.Conn
 	from string
 	to   []string
@@ -53,7 +54,7 @@ func (s *delivery) Logout() error                               { return nil }
 func (s *delivery) Mail(from string, _ *smtp.MailOptions) error { s.Reset(); s.from = from; return nil }
 func (s *delivery) Rcpt(to string, _ *smtp.RcptOptions) error {
 	local, host, ok := strings.Cut(to, "@")
-	if !ok || local == "" || len(local) > 64 || !strings.EqualFold(host, domain) || strings.ContainsAny(local, " \r\n\x00<>") {
+	if !ok || local == "" || len(local) > 64 || !strings.EqualFold(host, domain) || strings.ContainsAny(local, " \r\n\x00<>") || !s.app.delivery.Load().accepts(local) {
 		return &smtp.SMTPError{Code: 550, Message: "Recipient rejected"}
 	}
 	s.to = append(s.to, to)
@@ -239,7 +240,8 @@ func main() {
 	if _, err := cert(nil); err != nil {
 		log.Fatal(err)
 	}
-	server := smtp.NewServer(smtp.BackendFunc(func(c *smtp.Conn) (smtp.Session, error) { return &delivery{c: c}, nil }))
+	application := newApp()
+	server := smtp.NewServer(smtp.BackendFunc(func(c *smtp.Conn) (smtp.Session, error) { return &delivery{c: c, app: application}, nil }))
 	server.Domain = domain
 	server.MaxMessageBytes = limit
 	server.MaxRecipients = 32
@@ -256,7 +258,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	web := &http.Server{Addr: "127.0.0.1:8080", Handler: newApp(), ReadTimeout: 10 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
+	web := &http.Server{Addr: "127.0.0.1:8080", Handler: application, ReadTimeout: 10 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	go func() {

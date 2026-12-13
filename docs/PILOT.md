@@ -10,6 +10,12 @@ Follow [deployment](DEPLOYMENT.md) first. Use a current Chrome browser with WebA
 
 Rename and Remove also require current-key verification. Labels and timestamps are visible to the server. To remove the current key, first sign in with a different one. Removal ends server access for the removed credential. It cannot revoke a copied identity or old wraps. No message is re-encrypted. See [Recovery](RECOVERY.md).
 
+## Settings → Incoming mail
+
+Catch-all accepts every supported address at the configured domain. Choose **Approved addresses only** to restrict delivery. Paste one or more names or full addresses, separated by commas or new lines. For example, enter `sales` and `sales+orders` to accept those two addresses. Remove a line to revoke an address. Choose **Verify and save** and verify with the current security key.
+
+The list accepts 1–256 distinct ASCII names, each up to 64 characters. Matching ignores case. Dots and plus aliases are literal. A star is a literal character, never a wildcard. Switching back to catch-all retains the saved list. New SMTP recipient checks use the saved rules immediately. Other recipients receive a permanent rejection. Existing messages and recipients already accepted in a transaction are unaffected.
+
 ## Inbox
 
 The browser decrypts the latest 50 previews on demand. Load more to extend coverage. Search covers loaded senders, subjects, delivery recipients and the first 250 body characters. Reverse the sort for older mail. Use J and K to navigate, S to toggle a star, / to search, Delete for confirmation and Escape to close. Appearance is stored locally.
