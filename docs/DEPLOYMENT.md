@@ -1,6 +1,6 @@
 # Deploy the pilot
 
-The included scripts target Linux x86-64, systemd, Caddy and one lowercase DNS name shared by HTTPS and SMTP. The SSH alias sealmx must resolve to your host and support noninteractive sudo. The installer writes system units and replaces /usr/local/lib/sealmx/sealmx. Inspect the scripts and back up existing state before upgrading. No domain is compiled into the binary.
+The included scripts target Linux x86-64, systemd, Caddy and one lowercase DNS name shared by HTTPS and SMTP. The SSH alias sealmx must resolve to your host and support noninteractive sudo. The installer writes system units and replaces sealmx and sealmx-verify in /usr/local/lib/sealmx. Both executables are built for Linux x86-64. The verifier uses static musl to avoid a dependency on the host glibc version. Allow access to the configured DNS resolver. Inspect the scripts and back up existing state before upgrading. No domain is compiled into the binary.
 
 ## Provision
 
@@ -19,7 +19,7 @@ age-keygen -o "$dir/mailbox.agekey"
 
 3. Configure an A record for the host. Configure an MX on the receiving domain with priority 10 pointing to that hostname as a fully qualified name with a trailing dot. Add AAAA only after verifying IPv6 delivery. The receiver accepts one configured domain. Catch-all is the default. Configure [approved addresses](PILOT.md#settings--incoming-mail) before opening port 25 if required.
 4. Configure Caddy for that hostname with HTTPS and reverse_proxy 127.0.0.1:8080. The certificate timer expects Caddy's Let's Encrypt files under /var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/HOST/HOST.crt and HOST.key. Adapt pilot/deploy/cert.sh if the issuer or layout differs. Keep the upstream private.
-5. Run pilot/deploy.sh from the build machine with SEALMX_DOMAIN exported. Only public recipients, the hostname, service files and the binary are transferred. On upgrade the installer checks the mailbox recipient and retains the server’s optional recipients and SMTP bind setting. Keep the hostname unchanged for existing credentials. A restart ends active sessions.
+5. Run pilot/deploy.sh from the build machine with SEALMX_DOMAIN exported. Only public recipients, the hostname, service files and both executables are transferred. On upgrade the installer checks the mailbox recipient and retains the server’s optional recipients and SMTP bind setting. Keep the hostname unchanged for existing credentials. A restart ends active sessions.
 6. Verify systemctl status sealmx and sealmx-cert.timer. Complete [owner setup](PILOT.md). Test synthetic delivery over loopback on port 2525. Verify the encrypted download using each configured identity offline.
 7. For public IPv4 delivery set SMTP_ADDR=0.0.0.0:25 in /etc/sealmx/config, restart sealmx and allow inbound TCP 25 at both host and provider. Verify STARTTLS, external delivery and rejection of other domains. This service does not send outbound mail.
 

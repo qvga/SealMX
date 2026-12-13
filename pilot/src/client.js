@@ -1,3 +1,4 @@
+import { evidence } from "./evidence.js";
 import { icon } from "./icons.js";
 import { identityToRecipient, Decrypter, Encrypter } from "age-encryption";
 const el = (id) => document.getElementById(id);
@@ -442,6 +443,7 @@ function back() {
     "date",
     "avatar",
     "meta",
+    "tags",
     "attachments",
   ])
     el(id).replaceChildren();
@@ -494,6 +496,8 @@ async function read(name) {
     text("address", m.display ? m.from : "");
     text("avatar", (m.display || m.from).slice(0, 1).toUpperCase());
     text("date", new Date(m.date).toLocaleString());
+    const { tags, rows } = evidence(m);
+    for (const tag of tags) el("tags").append(create("span", tag));
     for (const [label, value] of [
       ["From", m.from],
       ["To", m.visibleTo],
@@ -501,8 +505,7 @@ async function read(name) {
       ["Reply-To", m.reply],
       ["Delivered to", m.to],
       ["Envelope sender", m.sender || "<>"],
-      ["Transport", m.tls || "No TLS"],
-      ["Size", m.size.toLocaleString() + " bytes"],
+      ...rows,
     ]) {
       if (value) el("meta").append(create("dt", label), create("dd", value));
     }

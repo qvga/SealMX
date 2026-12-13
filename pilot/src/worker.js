@@ -1,3 +1,4 @@
+import { mimeEvidence } from "./evidence.js";
 import { checkFrame, checkTar } from "./format.js";
 import { Decompress } from "fzstd";
 import PostalMime from "postal-mime";
@@ -56,6 +57,11 @@ self.onmessage = async ({ data: { identity, cipher, name, summary } }) => {
       tls: meta.tls_version,
       sender: meta.mail_from,
     };
+    if (!summary) Object.assign(message, {
+      digest, tlsUsed: meta.tls_used, cipher: meta.tls_cipher, group: meta.tls_group,
+      ip: meta.remote_ip, helo: meta.helo, recipientCount: meta.rcpt_to.length,
+      authentication: meta.authentication,
+    });
     // A MIME parser failure must not prevent inspection of authenticated raw bytes.
     try {
       const m = await PostalMime.parse(raw.slice(), {
@@ -63,6 +69,9 @@ self.onmessage = async ({ data: { identity, cipher, name, summary } }) => {
         maxHeadersSize: 131072,
         maxPartCount: 256,
         maxRfc822NestingDepth: 4,
+      });
+      if (!summary) Object.assign(message, mimeEvidence(m.headers), {
+        attachmentCount: m.attachments.length,
       });
       const addresses = (xs) =>
         (xs || [])

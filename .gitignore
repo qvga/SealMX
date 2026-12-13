@@ -19,3 +19,6 @@ pilot/web/source.tar.gz
 pilot/web/notices.txt
 /ops/caddy/caddy
 delivery.json
+
+/pilot/verifier/target/
+/pilot/sealmx-verify

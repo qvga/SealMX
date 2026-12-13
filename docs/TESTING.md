@@ -1,8 +1,10 @@
 # Test the pilot and probes
 
-Use Linux x86-64, Go 1.26.12, MoonBit 0.1.20261126 with moonc v1.0.0-rc1+3c0520448, a C compiler, OpenSSL, age and age-keygen, Zstandard CLI, Python 3, Node 24, npm and Chrome. Set CHROME to override /usr/bin/google-chrome. Use the standard ~/.moon installation or set MOON_HOME. Run without Python optimization. Reserve loopback ports 2525 and 8080 for the disposable test service.
+Use Linux x86-64, Go 1.26.12, MoonBit 0.1.20261126 with moonc v1.0.0-rc1+3c0520448, a C compiler, CMake, musl-tools, Rust and Cargo (tested with Rust 1.100.1, rust-docs and x86_64-unknown-linux-musl), OpenSSL, age and age-keygen, Zstandard CLI, Python 3, Node 24, npm and Chrome. Set CHROME to override /usr/bin/google-chrome. Use the standard ~/.moon installation or set MOON_HOME. Run without Python optimization. Reserve loopback ports 2525 and 8080 for the disposable test service.
 
 ```sh
+rustup target add x86_64-unknown-linux-musl
+rustup component add rust-docs
 moon version --all
 moon update
 npm ci
@@ -12,7 +14,9 @@ tests/run.sh
 npm audit
 ```
 
-The build produces pilot/sealmx with a Wasm-GC reader, bundled scripts, a GitHub source link and upstream notices. The pilot suite runs Go static checks and tests, generates temporary TLS and age keys, and exercises SMTP, archive recovery and a local HTTPS browser harness. It uses the reserved mail.example.test domain. Never point it at a live mailbox.
+The build produces the static pilot/sealmx-verify helper and pilot/sealmx with a Wasm-GC reader, bundled scripts, a GitHub source link and upstream notices. The pilot suite runs Go static checks and tests, generates temporary TLS and age keys, and exercises SMTP, archive recovery and a local HTTPS browser harness. It uses the reserved mail.example.test domain. Never point it at a live mailbox.
+
+The verifier test generates an ephemeral Ed25519 key and a signed, ARC-sealed message. A loopback DNS fixture supplies SPF, DKIM and DMARC records. The test changes the message and peer IP and checks the negative results. SMTP integration uses reserved test domains and the system resolver.
 
 The browser test converts disposable state to the legacy format, restarts the server and unlocks with that credential. It adds two virtual security keys and tests three independent unlocks, unsupported PRF, rename and removal. It also checks stale setup, message reading, source downloads, attachments, lock cleanup and permanent deletion with a fresh assertion. The load probe holds five near-limit SMTP uploads open and checks peak resident memory against the service budget. The tests do not attest physical hardware or establish production security. Use an isolated test deployment for physical multi-key acceptance.
 

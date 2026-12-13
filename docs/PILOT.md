@@ -18,6 +18,8 @@ The list accepts 1–256 distinct ASCII names, each up to 64 characters. Matchin
 
 ## Inbox
 
+Open a message to see its [delivery tags](MESSAGE-TAGS.md). Expand Delivery details to inspect the last SMTP hop, authentication evidence and archive digest. Missing historical checks remain unchecked.
+
 The browser decrypts the latest 50 previews on demand. Load more to extend coverage. Search covers loaded senders, subjects, delivery recipients and the first 250 body characters. Reverse the sort for older mail. Use J and K to navigate, S to toggle a star, / to search, Delete for confirmation and Escape to close. Appearance is stored locally.
 
 Delivery details distinguish SMTP recipients from visible To and Cc. View source displays UTF-8 text. Download .eml preserves the exact original bytes. Unknown and potentially executable attachment extensions receive a .bin suffix. Files saved to disk remain after locking.

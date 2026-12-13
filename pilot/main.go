@@ -76,6 +76,21 @@ func (s *delivery) Data(r io.Reader) error {
 	if err != nil || len(s.to) == 0 {
 		return retry
 	}
+	state, secured := s.c.TLSConnectionState()
+	var version, cipher, group, from any
+	if secured {
+		version = tls.VersionName(state.Version)
+		cipher = tls.CipherSuiteName(state.CipherSuite)
+		if state.CurveID != 0 {
+			group = state.CurveID.String()
+		}
+	}
+	if s.from != "" {
+		from = s.from
+	}
+	ip, _, _ := net.SplitHostPort(s.c.Conn().RemoteAddr().String())
+	now := time.Now().UTC()
+	verification := authenticate(raw, ip, s.c.Hostname(), s.from)
 	select {
 	case busy <- struct{}{}:
 		defer func() { <-busy }()
@@ -89,19 +104,15 @@ func (s *delivery) Data(r io.Reader) error {
 	if unix.Statfs("mail", &stat) != nil || stat.Bavail*uint64(stat.Bsize) < 2<<30 || stat.Ffree < 8192 {
 		return retry
 	}
-	state, secured := s.c.TLSConnectionState()
-	var version, from any
-	if secured {
-		version = tls.VersionName(state.Version)
-	}
-	if s.from != "" {
-		from = s.from
-	}
-	ip, _, _ := net.SplitHostPort(s.c.Conn().RemoteAddr().String())
-	now := time.Now().UTC()
 	id := now.Format("20060102T150405.000000000Z") + "-" + random()[:32]
-	meta, err := json.Marshal(map[string]any{"schema_version": 1, "message_id": id, "received_at": now, "mail_from": from, "rcpt_to": s.to, "remote_ip": ip, "helo": s.c.Hostname(), "smtp_utf8": false, "tls_used": secured, "tls_version": version, "gateway_id": domain, "message_size": len(raw), "message_sha256": fmt.Sprintf("%x", sha256.Sum256(raw))})
-	if err != nil {
+	meta, err := json.Marshal(map[string]any{
+		"schema_version": 1, "message_id": id, "received_at": now,
+		"mail_from": from, "rcpt_to": s.to, "remote_ip": ip, "helo": s.c.Hostname(),
+		"smtp_utf8": false, "tls_used": secured, "tls_version": version,
+		"tls_cipher": cipher, "tls_group": group, "authentication": verification,
+		"gateway_id": domain, "message_size": len(raw), "message_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)),
+	})
+	if err != nil || len(meta) > 65536 {
 		return retry
 	}
 	defer func() {

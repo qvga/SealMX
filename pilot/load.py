@@ -7,13 +7,13 @@ def connect(ip="127.0.0.1"):
     return c
 def deliver(i):
     with connect() as c:
-        assert c.mail("load@example.org")[0]==250
+        assert c.mail("load@example.test")[0]==250
         assert c.rcpt("pilot@mail.example.test")[0]==250
         return c.data(b"Subject: concurrent\r\n\r\n"+b"x"*100+b"\r\n")[0]
 # A stalled DATA stream must not monopolize publication.
 slow=connect()
 try:
-    assert slow.mail("slow@example.org")[0]==250
+    assert slow.mail("slow@example.test")[0]==250
     assert slow.rcpt("any@mail.example.test")[0]==250
     assert slow.docmd("DATA")[0]==354
     slow.send(b"Subject: incomplete\r\n\r\n")
@@ -23,11 +23,11 @@ finally:
     slow.close()
 assert len(set(Path("mail").iterdir())-before)==1
 with connect() as c:
-    msg=b"Subject: boundary\r\n\r\n"
+    msg=b"From: probe@example.test\r\nSubject: boundary\r\n\r\n"
     n=(10<<20)-1-len(msg)
     msg+=b"x"*998+b"\r\n" if n==1000 else (b"x"*998+b"\r\n")*(n//1000)+b"y"*(n%1000-2)+b"\r\n"
     assert len(msg)==(10<<20)-1
-    assert c.sendmail("load@example.org",["any@mail.example.test"],msg)=={}
+    assert c.sendmail("load@example.test",["any@mail.example.test"],msg)=={}
 with concurrent.futures.ThreadPoolExecutor(4) as pool:
     codes=list(pool.map(deliver,range(4)))
     assert 250 in codes and set(codes)<={250,451}
@@ -37,7 +37,7 @@ print(next(line for line in Path("/proc/"+pid+"/status").read_text().splitlines(
 ready=threading.Barrier(5,timeout=30)
 def large(i):
     with connect("127.0.0.2" if i>=3 else "127.0.0.1") as c:
-        assert c.mail("load@example.org")[0]==250
+        assert c.mail("load@example.test")[0]==250
         assert c.rcpt("pilot@mail.example.test")[0]==250
         assert c.docmd("DATA")[0]==354
         c.send(msg)

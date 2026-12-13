@@ -1,6 +1,6 @@
 # Architecture
 
-One unprivileged Go process serves SMTP and loopback HTTP. Caddy terminates browser HTTPS. The pilot embeds static assets, build source and dependency notices. No production Node process or database is required.
+One unprivileged Go process serves SMTP and loopback HTTP. It starts a short-lived Rust verifier for each eligible message. The helper streams the original message on stdin, uses the system DNS resolver configuration and returns structured JSON over stdout. Caddy terminates browser HTTPS. The pilot embeds static assets, a source link and dependency notices. No production Node process or database is required.
 
 1. go-smtp receives a transaction and validates the destination domain. A bounded DATA reader keeps original bytes in memory. The envelope records actual recipients, a nullable reverse path, delivery time, network and TLS properties, ID, size and SHA-256.
 2. Go writes message.eml and envelope.json as USTAR members through Zstandard and age to a private staging file. Only ciphertext reaches staging. Each configured archive recipient can independently recover the same message.

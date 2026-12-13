@@ -15,6 +15,9 @@ else
    grep '^SEALMX_DOMAIN=' config >> /etc/sealmx/config
  fi
 fi
+install -m 0755 sealmx-verify /usr/local/lib/sealmx/sealmx-verify.next
+runuser -u sealmx -- /usr/local/lib/sealmx/sealmx-verify.next </dev/null
+mv /usr/local/lib/sealmx/sealmx-verify.next /usr/local/lib/sealmx/sealmx-verify
 install -m 0755 sealmx /usr/local/lib/sealmx/sealmx.next
 mv /usr/local/lib/sealmx/sealmx.next /usr/local/lib/sealmx/sealmx
 install -m 0755 cert.sh /usr/local/lib/sealmx/

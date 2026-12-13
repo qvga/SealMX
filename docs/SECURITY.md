@@ -10,6 +10,12 @@ A key change requires an open session and a new user-verified assertion by the c
 
 The WebAuthn RP ID, SMTP domain and expected HTTPS host use SEALMX_DOMAIN. Changing the hostname breaks existing WebAuthn bindings. Authenticated sessions expire after 15 minutes. The browser locks at 14 minutes. Only explicitly allowed assertion fields are transmitted. No attestation policy establishes a particular hardware model.
 
+## Receipt authentication
+
+The Rust helper uses mail-auth with the system resolver. DNS queries expose lookup names to resolvers and authoritative servers. SPF macros can encode sender or connection data in queries. A malicious or compromised DNS path can affect results. No verification result controls SMTP acceptance. The helper runs as the service user, shares the service resource limits and must be trusted with plaintext. It receives no inherited environment or credentials. SMTP passes the envelope context and original message on a pipe. Reports are stored only inside encrypted archives. A compromised gateway can fabricate reports.
+
+Up to two concurrent helpers run outside the publication lock. DNS verification has four seconds and the parent enforces five seconds for the entire process. Oversize headers (128 KiB limit) or a missing header separator leave the report unchecked. Unavailable helpers, timeouts, excess concurrency or reports larger than 16 KiB yield a temporary error. The browser never queries sender domains when opening mail.
+
 ## Delivery rules
 
 Changing acceptance requires a fresh assertion by the active key. The server binds the proposed list, mode and revision to the one-use challenge. A stale revision cannot overwrite a newer policy. The receiver needs the approved names before decryption, so delivery.json stores them in plaintext in the private state directory. A missing file defaults to catch-all for existing deployments. An invalid file blocks startup. Include this file in backups and verify the mode after a restore. SMTP rejection reveals which addresses are accepted.

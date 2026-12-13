@@ -138,6 +138,19 @@ try {
     ),
   );
   assert.equal(await page.locator("#body img").count(), 0);
+  const tags = await page.locator("#tags span").allTextContents();
+  assert.ok(tags.length <= 3 && tags[0].startsWith("TLS 1."));
+  const details = await page.locator("#meta").textContent();
+  assert.match(details, /SHA-256 matched/);
+  assert.match(details, /IPv4 · 127.0.0.1/);
+  assert.match(details, /TLS_/);
+  assert.match(details, /1 attachment/);
+  assert.doesNotMatch(details, /DKIMpass|DMARCpass|SPFpass/);
+  await page.locator("#details summary").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.locator("#reader").evaluate((r) => r.scrollWidth <= r.clientWidth));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator("#details summary").click();
   const attached = page.waitForEvent("download");
   await page.locator("#attachments button").click();
   const attachment = await attached;

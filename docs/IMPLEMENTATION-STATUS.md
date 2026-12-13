@@ -1,6 +1,6 @@
 # Implementation status
 
-The active implementation is the single-owner Go and MoonBit [pilot](PILOT.md). The [original specification](SPECIFICATION.md) is a preserved design input and ends mid-sentence. The earlier experiments in native/, browser/ and tests/ are separate from the deployed program. See [decisions](adr/0002-pilot.md) for the approved language exception.
+The active implementation is the single-owner Go, Rust and MoonBit [pilot](PILOT.md). The [original specification](SPECIFICATION.md) is a preserved design input and ends mid-sentence. The earlier experiments in native/, browser/ and tests/ are separate from the deployed program. See [decisions](adr/0002-pilot.md) for the approved language exception.
 
 | Area | Implemented | Outstanding |
 | --- | --- | --- |
@@ -11,4 +11,4 @@ The active implementation is the single-owner Go and MoonBit [pilot](PILOT.md). 
 
 The verified deployment platform is Linux x86-64. ARM64 execution was waived. The operator confirmed external delivery and initial credential enrollment. Multi-key pilot coverage uses virtual authenticators. The two physical-key experiment used a different development harness. See [Testing](TESTING.md).
 
-[Received-mail tag research](MESSAGE-TAGS.md) distinguishes stored delivery facts from proposed sender authentication checks.
+[Received-mail tags](MESSAGE-TAGS.md) show receipt-time authentication, TLS details, archive integrity and declared MIME protection. Previously stored messages are never rechecked.

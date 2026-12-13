@@ -15,5 +15,5 @@ additional=${ADDITIONAL_AGE_RECIPIENTS:-}
 stage=$(ssh sealmx 'mktemp -d')
 [[ $stage =~ ^/tmp/tmp\.[a-zA-Z0-9]+$ ]]
 trap 'ssh sealmx "rm -rf -- $stage"' EXIT
-scp -q sealmx deploy/* "sealmx:$stage/"
+scp -q sealmx sealmx-verify deploy/* "sealmx:$stage/"
 printf 'SEALMX_DOMAIN=%s\nMAILBOX=%s\nRECOVERY=%s\nADDITIONAL_AGE_RECIPIENTS="%s"\nTLS_DIR=/etc/sealmx/tls\nSMTP_ADDR=127.0.0.1:2525\n' "$domain" "$mailbox" "$recovery" "$additional" | ssh sealmx "cat > $stage/config && sudo bash $stage/install.sh"

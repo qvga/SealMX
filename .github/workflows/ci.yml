@@ -29,3 +29,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y zstd
           node pilot/format.test.mjs
+          node pilot/evidence.test.mjs
+      - name: Test receipt authentication with local DNS
+        run: cargo test --locked --manifest-path pilot/verifier/Cargo.toml

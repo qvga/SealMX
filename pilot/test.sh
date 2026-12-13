@@ -6,6 +6,8 @@ export SEALMX_DOMAIN=mail.example.test
 go vet ./...
 go test ./...
 node format.test.mjs
+node evidence.test.mjs
+cargo test --locked --release --manifest-path verifier/Cargo.toml
 dir=$(mktemp -d)
 trap 'if [[ -n ${pid:-} ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi; rm -rf "$dir"' EXIT
 cd "$dir"

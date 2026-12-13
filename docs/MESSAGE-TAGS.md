@@ -1,6 +1,6 @@
 # Received-mail tags
 
-Research proposal. Keep the message list quiet. Show up to three tags in the reader, with the evidence and exact domains in Delivery details. Distinguish the last SMTP connection, authentication of a domain, and protection of a stored archive.
+The reader shows up to three tags below the sender. Open **Delivery details** for individual results, domains, selectors and connection parameters. A passing domain check cannot guarantee a safe message or establish the identity of an individual.
 
 ## Available from existing archives
 
@@ -13,7 +13,7 @@ Research proposal. Keep the message list quiet. Show up to three tags in the rea
 | DKIM signature present | A header exists. Display as unverified, without a pass icon. An attacker can supply this header. |
 | PGP/MIME or S/MIME | A [PGP/MIME](https://www.rfc-editor.org/rfc/rfc3156.html) or [S/MIME](https://www.rfc-editor.org/rfc/rfc8551.html) wrapper can be identified locally. Distinguish signed from encrypted content. Verification and decryption require separate keys and processing. |
 
-## Requires new receipt-time checks
+## Recorded for new deliveries
 
 | Example | What the receiver must establish |
 | --- | --- |
@@ -23,6 +23,10 @@ Research proposal. Keep the message list quiet. Show up to three tags in the rea
 | ARC chain valid | Verify the chain of intermediary assertions. Trust in a particular intermediary remains a separate decision. [RFC 8617](https://www.rfc-editor.org/rfc/rfc8617.html) |
 | TLS_AES_128_GCM_SHA256 · X25519 | Record the cipher suite and key exchange group at the gateway where available. Never infer them from the TLS version alone. |
 
-Start with the TLS version, message size and attachments. Once a trusted verifier exists, prioritize DMARC and expose individual SPF and DKIM results on demand. A pass cannot guarantee a safe message.
+## Interpreting results
 
-Run bounded checks at receipt using the original bytes and delivery context. Preserve the message unchanged and store results inside the encrypted envelope. Avoid remote lookups when the user opens a message. DNS keys and policies can change, and queries can reveal reading activity. Never promote sender-supplied Authentication-Results to a trusted verdict. See [RFC 8601 on forged headers](https://www.rfc-editor.org/rfc/rfc8601.html#section-7.1). Keep unchecked, absent, temporary error and failed results distinct.
+The gateway evaluates the original message at receipt and stores the report inside the encrypted envelope. A message without a report stays unchecked. The reader never performs DNS lookups to reconstruct old verdicts. Sender-supplied Authentication-Results cannot establish a trusted verdict. See [RFC 8601 on forged headers](https://www.rfc-editor.org/rfc/rfc8601.html#section-7.1).
+
+**None** means the check found no applicable signature, policy or chain. **Temporary error** includes resolver failures, timeouts and exhausted verification capacity. **Permanent error** indicates an invalid input or record. **Neutral** includes unsupported or malformed DKIM signatures. The verifier checks each signature independently. A passing signature from an unrelated domain does not establish DMARC alignment. ARC chain validation does not establish intermediary trust.
+
+MIME tags describe the outer Content-Type declaration only. SealMX does not decrypt the inner PGP or S/MIME message, verify its signature or check certificate trust. Archive integrity and SMTP encryption are separate from these declarations.

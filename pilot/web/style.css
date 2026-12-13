@@ -767,3 +767,33 @@ select {
 .delivery button {
   margin-top: 12px;
 }
+#tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 15px;
+}
+#tags:empty {
+  display: none;
+}
+#tags span {
+  padding: 3px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font: 12px/1.4 ui-monospace, monospace;
+}
+#meta dd {
+  min-width: 0;
+  unicode-bidi: isolate;
+}
+@media (max-width: 480px) {
+  #meta {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  #meta dd {
+    margin-bottom: 8px;
+  }
+}
