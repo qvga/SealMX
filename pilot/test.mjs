@@ -192,10 +192,12 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
-    if (process.env.SEALMX_SHOTS)
+    if (process.env.SEALMX_SHOTS) {
+      await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))));
       await page.screenshot({
         path: process.env.SEALMX_SHOTS + "/mail-" + width + ".png",
       });
+    }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator("#delete").click();
@@ -241,8 +243,10 @@ try {
   assert.deepEqual(asyncErrors, []);
   await page.evaluate(() => window.releaseLogout());
   await page.getByText("Unlock with security key").waitFor();
-  if (process.env.SEALMX_SHOTS)
+  if (process.env.SEALMX_SHOTS) {
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))));
     await page.screenshot({ path: process.env.SEALMX_SHOTS + "/gate.png" });
+  }
   await page.locator("#enter").click();
   await page.locator('[data-folder="Starred"]').click();
   await page.locator(".unseen .preview").first().click();
