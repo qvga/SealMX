@@ -39,8 +39,17 @@ export function evidence(m) {
   const count = m.attachmentCount;
   const files = count == null ? "Unknown" : count + (count === 1 ? " attachment" : " attachments");
   const tags = [tls];
-  if (dmarc && dmarc.result !== "none") tags.push("DMARC " + verdict(dmarc.result));
-  else if (a?.dkim?.some((s) => s.result === "pass")) tags.push("DKIM pass");
+  // A pass only speaks for the named domain. A third party can sign with its
+  // own domain, so never show a pass without the domain it applies to.
+  // The registrable name is at the end, so shorten a long domain from the left.
+  const named = (label, domain) => {
+    const name = domain ? String(domain) : "";
+    return join(label, name.length > 64 ? "…" + name.slice(-63) : name);
+  };
+  const signer = a?.dkim?.find((s) => s.result === "pass");
+  if (dmarc && dmarc.result !== "none")
+    tags.push(named("DMARC " + verdict(dmarc.result), dmarc.domain));
+  else if (signer) tags.push(named("DKIM pass", signer.domain));
   else if (a?.error === "temperror") tags.push("Checks unavailable");
   if (m.wrapper) tags.push(m.wrapper + " · declared");
   tags.push(size);

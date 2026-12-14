@@ -4,6 +4,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"sync"
@@ -21,6 +22,21 @@ type client struct {
 	done func()
 }
 
+// One IPv6 subscriber usually controls a whole /64, so per-address limits
+// would let it open unlimited connections or rate-limit buckets.
+func peerKey(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ""
+	}
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	network, _ := addr.Prefix(64)
+	return network.String()
+}
+
 func (c *client) Close() error { e := c.Conn.Close(); c.once.Do(c.done); return e }
 func (l *capped) Accept() (net.Conn, error) {
 	for {
@@ -29,6 +45,9 @@ func (l *capped) Accept() (net.Conn, error) {
 			return nil, e
 		}
 		ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+		if key := peerKey(ip); key != "" {
+			ip = key
+		}
 		l.mu.Lock()
 		if l.peers[ip] >= 4 {
 			l.mu.Unlock()
@@ -76,8 +95,8 @@ type budget struct {
 func (a *app) admit(r *http.Request, now time.Time) bool {
 	// Caddy appends the connected client's address to the forwarding chain.
 	chain := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-	ip := strings.TrimSpace(chain[len(chain)-1])
-	if net.ParseIP(ip) == nil {
+	ip := peerKey(strings.TrimSpace(chain[len(chain)-1]))
+	if ip == "" {
 		ip = "local"
 	}
 	for k, b := range a.limits {

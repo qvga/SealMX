@@ -26,7 +26,18 @@ const current = {
   },
 };
 const checked = evidence(current);
-assert.deepEqual(checked.tags, ["TLS 1.3", "DMARC pass", "2 KiB"]);
+assert.deepEqual(checked.tags, ["TLS 1.3", "DMARC pass · sender.test", "2 KiB"]);
+// A third-party signature must name its own domain next to the visible sender.
+const unaligned = evidence({ ...current, authentication: {
+  dkim: [{ result: "pass", domain: "signer.test" }], dmarc: { result: "none" },
+} });
+assert.equal(unaligned.tags[1], "DKIM pass · signer.test");
+// A long name must keep its registrable end, where the real owner is visible.
+const padded = evidence({ ...current, authentication: {
+  dmarc: { result: "pass", domain: "bank.test." + "a".repeat(80) + ".attacker.test" },
+} });
+assert.match(padded.tags[1], /^DMARC pass · …a+\.attacker\.test$/);
+assert.equal(evidence({ ...current, authentication: { dmarc: { result: "fail" } } }).tags[1], "DMARC fail");
 assert.deepEqual(checked.rows.filter(([k]) => k === "DKIM").map(([,v])=>v),
   ["pass · sender.test · s=one · ed25519-sha256", "temporary error · other.test"]);
 assert.match(Object.fromEntries(checked.rows).DMARC, /aligned DKIM/);

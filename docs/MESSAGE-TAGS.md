@@ -19,7 +19,7 @@ The reader shows up to three tags below the sender. Open **Delivery details** fo
 | --- | --- |
 | DKIM pass · example.org | Verify the signed fields and body against the signing domain's DNS key. Keep each signature's result, selector, algorithm and signing domain. A signer may be a third party. [RFC 6376](https://www.rfc-editor.org/rfc/rfc6376.html) |
 | SPF pass · bounce.example.org | Evaluate the connecting IP against the SMTP envelope domain, using HELO for a null reverse path. Forwarding can change this result. [RFC 7208](https://www.rfc-editor.org/rfc/rfc7208.html) |
-| DMARC pass · aligned DKIM | Check whether a passing SPF or DKIM identity aligns with the visible From domain. Record the aligned mechanism and keep the published policy separate from the result. [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html) |
+| DMARC pass · example.org | Check whether a passing SPF or DKIM identity aligns with the visible From domain. Record the aligned mechanism and keep the published policy separate from the result. [RFC 9989](https://www.rfc-editor.org/rfc/rfc9989.html) |
 | ARC chain valid | Verify the chain of intermediary assertions. Trust in a particular intermediary remains a separate decision. [RFC 8617](https://www.rfc-editor.org/rfc/rfc8617.html) |
 | TLS_AES_128_GCM_SHA256 · X25519 | Record the cipher suite and key exchange group at the gateway where available. Never infer them from the TLS version alone. |
 
@@ -27,6 +27,6 @@ The reader shows up to three tags below the sender. Open **Delivery details** fo
 
 The gateway evaluates the original message at receipt and stores the report inside the encrypted envelope. A message without a report stays unchecked. The reader never performs DNS lookups to reconstruct old verdicts. Sender-supplied Authentication-Results cannot establish a trusted verdict. See [RFC 8601 on forged headers](https://www.rfc-editor.org/rfc/rfc8601.html#section-7.1).
 
-**None** means the check found no applicable signature, policy or chain. **Temporary error** includes resolver failures, timeouts and exhausted verification capacity. **Permanent error** indicates an invalid input or record. **Neutral** includes unsupported or malformed DKIM signatures. The verifier checks each signature independently. A passing signature from an unrelated domain does not establish DMARC alignment. ARC chain validation does not establish intermediary trust.
+**None** means the check found no applicable signature, policy or chain. **Temporary error** includes resolver failures, timeouts and exhausted verification capacity. **Permanent error** indicates an invalid input or record. **Neutral** includes unsupported or malformed DKIM signatures. The verifier checks each signature independently. A passing signature from an unrelated domain does not establish DMARC alignment. A DMARC or DKIM tag names the domain it applies to. Compare that domain with the visible sender. A name longer than 64 characters is shortened from the left. ARC chain validation does not establish intermediary trust.
 
 MIME tags describe the outer Content-Type declaration only. SealMX does not decrypt the inner PGP or S/MIME message, verify its signature or check certificate trust. Archive integrity and SMTP encryption are separate from these declarations.

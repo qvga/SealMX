@@ -16,6 +16,12 @@ The Rust helper uses mail-auth with the system resolver. DNS queries expose look
 
 Up to two concurrent helpers run outside the publication lock. DNS verification has four seconds and the parent enforces five seconds for the entire process. Oversize headers (128 KiB limit) or a missing header separator leave the report unchecked. Unavailable helpers, timeouts, excess concurrency or reports larger than 16 KiB yield a temporary error. The browser never queries sender domains when opening mail.
 
+## Abuse limits and known gaps
+
+SMTP connection limits and the login rate limit count an IPv4 address or an IPv6 /64 as one peer. A provider that sends from several addresses in one /64 shares four connections. The login limit trusts the last X-Forwarded-For entry, so the proxy must overwrite client-supplied values and the upstream must stay private. Nostr relay connections refuse private, shared, documentation, reserved and IPv4-embedding IPv6 destinations after DNS resolution. A NAT64-only host cannot reach relays.
+
+These limits do not stop a distributed sender. Two addresses can hold all five DATA readers for up to five minutes and six can hold all 24 connections. Other senders then receive temporary failures. About eleven peers can evict a pending owner login before it completes. The service sets HSTS for one year, without subdomains, and same-origin opener and resource policies on every response.
+
 ## Delivery rules
 
 Changing acceptance requires a fresh assertion by the active key. The server binds the proposed list, mode and revision to the one-use challenge. A stale revision cannot overwrite a newer policy. The receiver needs the approved names before decryption, so delivery.json stores them in plaintext in the private state directory. A missing file defaults to catch-all for existing deployments. An invalid file blocks startup. Include this file in backups and verify the mode after a restore. SMTP rejection reveals which addresses are accepted.
