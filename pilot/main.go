@@ -97,7 +97,7 @@ func (s *delivery) Data(r io.Reader) error {
 	default:
 		return retry
 	}
-	if count >= 20000 || usage >= (8<<30)-(12<<20) {
+	if count >= archiveLimit || usage >= (8<<30)-(12<<20) {
 		return retry
 	}
 	var stat unix.Statfs_t

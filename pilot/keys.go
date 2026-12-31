@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -89,6 +90,8 @@ func (o owner) record(key *wa.Credential, now time.Time) (owner, string, bool) {
 
 type change struct {
 	Action, Target, Label, Version string
+	Targets                        []string
+	Lock                           *lockPolicy
 	Alerts                         *alertSettings
 	Delivery                       *deliveryPolicy
 	phase                          string
@@ -109,9 +112,17 @@ func (c *change) valid(o owner, active string) bool {
 	if c.Action == "delivery" {
 		return c.Delivery.valid()
 	}
-	if c.Action == "purge" {
+	if c.Action == "lock" {
+		return c.Lock.valid()
+	}
+	if c.Action == "purge" || c.Action == "empty" {
+		names := c.Targets
+		if c.Action == "purge" {
+			names = []string{c.Target}
+		}
 		_, err := hex.DecodeString(c.Version)
-		return valid.MatchString(c.Target) && len(c.Version) == 64 && err == nil
+		return len(c.Version) == 64 && err == nil && len(names) > 0 && len(names) <= archiveLimit &&
+			!slices.ContainsFunc(names, func(name string) bool { return !valid.MatchString(name) })
 	}
 	if c.Action == "remove" {
 		return c.Target != active && o.find(c.Target) >= 0 && len(o.Keys) > 1
@@ -140,6 +151,10 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request, f *flow, now time.T
 	}
 	if r.URL.Path == "/api/keys/alerts" {
 		a.readAlerts(w)
+		return
+	}
+	if r.URL.Path == "/api/keys/lock" {
+		respond(w, a.lock)
 		return
 	}
 	if r.URL.Path == "/api/keys/delivery" {
@@ -197,6 +212,14 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request, f *flow, now time.T
 		}
 		if c.Action == "delivery" {
 			a.saveDelivery(w, c.Delivery)
+			return
+		}
+		if c.Action == "lock" {
+			a.saveLock(w, c.Lock)
+			return
+		}
+		if c.Action == "empty" {
+			emptyTrash(w, c.Version, c.Targets)
 			return
 		}
 		if c.Action == "purge" {

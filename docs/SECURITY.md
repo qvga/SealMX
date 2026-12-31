@@ -8,7 +8,13 @@ The server stores a version 2 owner record with a public mailbox recipient and u
 
 A key change requires an open session and a new user-verified assertion by the current key. Each step consumes a one-use challenge or pending authorization with a three-minute upper bound. New credentials exclude existing IDs. Only the provisional new credential can sign its test assertion. The browser checks PRF support and a local authenticated wrap round trip before requesting activation. The server can check wrap structure but cannot independently verify its plaintext. The old credential stays usable. Removal invalidates sessions using that key and pending logins. Current-key removal is prohibited.
 
-The WebAuthn RP ID, SMTP domain and expected HTTPS host use SEALMX_DOMAIN. Changing the hostname breaks existing WebAuthn bindings. Authenticated sessions expire after 15 minutes. The browser locks at 14 minutes. Only explicitly allowed assertion fields are transmitted. No attestation policy establishes a particular hardware model.
+The WebAuthn RP ID, SMTP domain and expected HTTPS host use SEALMX_DOMAIN. Changing the hostname breaks existing WebAuthn bindings. Only explicitly allowed assertion fields are transmitted. No attestation policy establishes a particular hardware model.
+
+## Auto-lock
+
+The browser locks after 5, 15 or 30 minutes, or 1, 4 or 8 hours without pointer, keyboard, wheel or touch input. The default is 15 minutes. It compares wall-clock times, so an idle mailbox also locks after the device wakes. The browser reports activity at most every 30 seconds. Open tabs in the same browser share activity. The server expires the session within two minutes after the idle limit. Other requests do not renew it. Every session ends 12 hours after unlock.
+
+A longer limit gives a stolen cookie or an unattended device more time to read ciphertext or an open mailbox. A stolen cookie can report activity until the 12-hour limit. Before this setting existed, sessions ended after 15 minutes. Changing the setting requires a fresh assertion, applies from the next unlock and does not shorten open sessions. The server stores it in lock.json. A missing file means 15 minutes. An invalid file blocks startup.
 
 ## Receipt authentication
 
@@ -30,4 +36,4 @@ Changing acceptance requires a fresh assertion by the active key. The server bin
 
 For v1 the stable PRF input is SHA-256 of UTF-8 concatenation of "SealMX ", the lowercase hostname, " v1 " and the mailbox recipient. The authenticator derives a credential-specific result. Use that result as HKDF-SHA256 input, the same digest as salt and UTF-8 "SealMX identity v1" as info. The 256-bit result is a nonextractable AES-GCM key. AAD is UTF-8 JSON.stringify([1, location.origin, credential ID, recipient]). The credential ID uses unpadded base64url. The unpadded base64url wrap contains a fresh 12-byte IV, encrypted UTF-8 identity and 16-byte tag. Authentication challenges remain independent of this stable input.
 
-The browser cannot guarantee erasure of JS strings or secrets copied outside the page. A stolen session can read ciphertext or corrupt encrypted preferences. Permanent deletion requires a fresh user-verified assertion by the active key. Its one-use challenge binds the archive name and snapshot revision on the server. Trash membership is a client-side check because the server cannot read the flags. Keep backups. For disclosure guidance see [SECURITY.md](../SECURITY.md).
+The browser cannot guarantee erasure of JS strings or secrets copied outside the page. A stolen session can read ciphertext or corrupt encrypted preferences. Permanent deletion requires a fresh user-verified assertion by the active key. Its one-use challenge binds the archive name, or the full list of names when emptying Trash, and the snapshot revision on the server. A stale revision deletes nothing. Trash membership is a client-side check because the server cannot read the flags. Keep backups. For disclosure guidance see [SECURITY.md](../SECURITY.md).

@@ -21,8 +21,9 @@ async function api(path, body = null) {
     body: JSON.stringify(body),
   });
   if (r.status === 409)
-    throw Error(
-      "Mailbox changed on another device. Refresh before trying again.",
+    throw Object.assign(
+      Error("Mailbox changed on another device. Refresh before trying again."),
+      { status: 409 },
     );
   if (r.status === 400 && path === "keys/start")
     throw Error("Choose a different key name or refresh the key list.");
@@ -39,8 +40,11 @@ async function api(path, body = null) {
         messages: "Inbox session",
         download: "Archive access",
       }[path] || "Request";
-    throw Error(
-      step + " failed (" + r.status + "). Reload this page and try again.",
+    throw Object.assign(
+      Error(
+        step + " failed (" + r.status + "). Reload this page and try again.",
+      ),
+      { status: r.status },
     );
   }
   return path === "download" ? new Uint8Array(await r.arrayBuffer()) : r.json();
@@ -110,12 +114,13 @@ async function open() {
     location.reload();
     return;
   }
+  const session = await api("touch");
   identity = recovered;
   el("gate").hidden = true;
   el("inbox").hidden = false;
   el("lock").hidden = false;
   el("searchBox").hidden = false;
-  setTimeout(lock, 14 * 60000);
+  watchActivity(session);
   await refresh();
 }
 const create = (tag, value, cls) => {
@@ -165,14 +170,59 @@ function lock() {
     .catch(() => {})
     .finally(() => location.reload());
 }
+// Wall-clock deadlines also hold after the device sleeps, when timers stall.
+function watchActivity({ idle, remaining }) {
+  const limit = Date.now() + remaining * 1000;
+  // Tabs share one session, so activity in one keeps the others open.
+  const tabs = new BroadcastChannel("sealmx-activity");
+  let active = Date.now(),
+    reported = active,
+    attempted = active,
+    shared = active;
+  const expired = () => {
+    if (!identity) return true;
+    if (Date.now() < Math.min(active + idle * 1000, limit)) return false;
+    lock();
+    return true;
+  };
+  // The server allows one minute between activity and this report.
+  const report = () => {
+    if (active <= reported || Date.now() - attempted < 30000) return;
+    const latest = active;
+    attempted = Date.now();
+    api("touch")
+      .then(() => (reported = latest))
+      .catch((e) => {
+        if (e.status === 403 && identity) lock();
+      });
+  };
+  const activity = () => {
+    // Check first, so returning to an idle mailbox cannot extend it.
+    if (expired()) return;
+    active = Date.now();
+    if (active - shared >= 1000) {
+      shared = active;
+      tabs.postMessage(null);
+    }
+    report();
+  };
+  tabs.onmessage = () => {
+    if (!expired()) active = Date.now();
+  };
+  for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchmove"])
+    document.addEventListener(type, activity, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", expired);
+  // Also sends activity held back by the limit above or by a failed request.
+  setInterval(() => expired() || report(), 5000);
+}
 window.addEventListener("pagehide", clear);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
-function dialog(title, large = false) {
+function dialog(title, layout = "") {
   text("dialogTitle", title);
   panel.replaceChildren();
-  modal.classList.toggle("source", large);
+  modal.className = layout;
   modal.showModal();
 }
 modal.onclose = () => panel.replaceChildren();
@@ -241,7 +291,7 @@ function describe(m) {
 }
 function setBusy(value) {
   busy = value;
-  for (const id of ["refresh", "delete", "restore", "star", "unread"])
+  for (const id of ["refresh", "delete", "restore", "star", "unread", "emptyTrash"])
     if (el(id)) el(id).disabled = value;
 }
 async function refresh() {
@@ -387,6 +437,9 @@ function render() {
       names.filter((n) => visible(n, f)).length || "";
   }
   text("folder", folder);
+  const trashed = names.filter((n) => has(n, TRASH)).length;
+  el("trashBar").hidden = folder !== "Trash" || !trashed;
+  text("trashCount", trashed + (trashed === 1 ? " message" : " messages"));
   const items = filtered();
   el("list").replaceChildren(...items.slice(0, limit).map(row));
   if (!items.length)
@@ -529,6 +582,61 @@ async function read(name) {
     if (ticket === epoch) text("subject", e.message);
   }
 }
+// Asks for the key used to unlock. Returns null if the view closed meanwhile.
+async function authorize(change, alive) {
+  const options = await api("keys/start", change);
+  if (!alive()) return null;
+  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(
+    options.publicKey,
+  );
+  const credential = await navigator.credentials.get({ publicKey });
+  if (!alive()) return null;
+  return api("keys/verify", wire(credential));
+}
+// The key prompt is the confirmation. It covers all of Trash, not only the
+// messages that match the current search.
+async function emptyTrash() {
+  const targets = names.filter((n) => has(n, TRASH));
+  if (busy || !identity || !targets.length) return;
+  setBusy(true);
+  let uncertain = false;
+  try {
+    notice("Verify with your security key to permanently delete everything in Trash.");
+    const result = await authorize(
+      { action: "empty", targets, version },
+      () => identity,
+    );
+    if (!result || !identity) return;
+    const left = new Set(result.left);
+    const deleted = new Set(targets.filter((n) => !left.has(n)));
+    names = names.filter((n) => !deleted.has(n));
+    for (const n of deleted) {
+      flags.delete(n);
+      headers.delete(n);
+    }
+    back();
+    index();
+    notice(
+      left.size
+        ? deleted.size + " deleted. " + left.size + " could not be deleted and remain in Trash."
+        : "Trash emptied",
+    );
+  } catch (e) {
+    if (e.name === "NotAllowedError")
+      notice("Verification cancelled. Nothing was deleted.");
+    else {
+      uncertain = true;
+      if (e.status === 409)
+        notice("Mailbox changed on another device. Check the updated Trash and try again.");
+      else problem(e);
+    }
+  } finally {
+    setBusy(false);
+  }
+  // Some archives may be gone. Show what the server still holds.
+  if (uncertain && identity) refresh().catch(problem);
+}
+el("emptyTrash").onclick = emptyTrash;
 function confirmDelete() {
   const name = selected,
     permanent = has(name, TRASH);
@@ -586,24 +694,14 @@ function confirmDelete() {
 el("source").onclick = () => {
   if (!current) return;
   const m = current;
-  dialog("Message source", true);
+  dialog("Message source", "source");
   const actions = create("div", null, "actions");
   actions.append(
     button("Download .eml", () => download("message.eml", m.raw), "primary"),
   );
   panel.append(create("pre", dec(m.raw)), actions);
 };
-el("settings").onclick = () => {
-  dialog("Settings");
-  const keys = create("section", null, "key-settings");
-  panel.append(keys);
-  showKeys(keys);
-  const delivery = create("section", null, "key-settings delivery");
-  panel.append(delivery);
-  showDelivery(delivery);
-  const alerts = create("section", null, "key-settings delivery");
-  panel.append(alerts);
-  showAlerts(alerts);
+function appearanceSettings(box) {
   const theme = create("select");
   theme.setAttribute("aria-label", "Appearance");
   for (const option of ["System", "Light", "Dark"])
@@ -613,16 +711,83 @@ el("settings").onclick = () => {
     localStorage.setItem("appearance", theme.value);
     appearance();
   };
-  panel.append(
-    create("p", "Appearance"),
+  box.append(
+    create("h3", "Appearance"),
+    create("p", "Saved in this browser only."),
     theme,
-    create("p", "Keyboard shortcuts"),
-    create(
-      "p",
-      "J / K · Next / previous message\nS · Star or unstar\n/ · Search loaded mail\nDelete · Move to Trash\nEsc · Back to list",
-    ),
-    create("p", "The mailbox locks 14 minutes after you unlock it."),
-    document.querySelector(".legal").cloneNode(true),
+  );
+}
+function aboutSettings(box) {
+  const shortcuts = create("dl", null, "shortcuts");
+  for (const [keys, action] of [
+    ["J / K", "Next / previous message"],
+    ["S", "Star or unstar"],
+    ["/", "Search loaded mail"],
+    ["Delete", "Move to Trash"],
+    ["Esc", "Back to list"],
+  ]) {
+    const term = create("dt");
+    term.append(create("kbd", keys));
+    shortcuts.append(term, create("dd", action));
+  }
+  box.append(
+    create("h3", "Keyboard shortcuts"),
+    shortcuts,
+    el("legal").content.cloneNode(true),
+  );
+}
+const settingsSections = [
+  ["Security", "shield", showKeys, showLock],
+  ["Incoming mail", "inbox", showDelivery],
+  ["Notifications", "mail", showAlerts],
+  ["Appearance", "settings", appearanceSettings],
+  ["Shortcuts & about", "code", aboutSettings],
+];
+// Every section stays in the document, so switching keeps unsaved edits.
+el("settings").onclick = () => {
+  dialog("Settings", "settings");
+  const tabs = create("div", null, "settings-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "Settings sections");
+  const pages = create("div", null, "settings-pages");
+  const show = (chosen) => {
+    [...tabs.children].forEach((tab, i) => {
+      const active = i === chosen;
+      tab.setAttribute("aria-selected", active);
+      tab.tabIndex = active ? 0 : -1;
+      pages.children[i].hidden = !active;
+    });
+    pages.scrollTop = 0;
+    tabs.children[chosen].scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  settingsSections.forEach(([label, symbol, ...builders], i) => {
+    const tab = button(label, () => show(i));
+    tab.prepend(icon(symbol));
+    tab.id = "settings-tab-" + i;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", "settings-page-" + i);
+    tabs.append(tab);
+    const page = create("div");
+    page.id = "settings-page-" + i;
+    page.setAttribute("role", "tabpanel");
+    page.setAttribute("aria-labelledby", tab.id);
+    pages.append(page);
+    page.append(...builders.map(() => create("section", null, "setting")));
+  });
+  tabs.onkeydown = (e) => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const count = tabs.children.length;
+    const next = ([...tabs.children].indexOf(e.target) + step + count) % count;
+    show(next);
+    tabs.children[next].focus();
+  };
+  panel.append(tabs, pages);
+  show(0);
+  // Sections check that they are still on screen, so build them after attaching.
+  settingsSections.forEach(([, , ...builders], i) =>
+    builders.forEach((build, n) => build(pages.children[i].children[n])),
   );
 };
 function appearance() {
@@ -876,6 +1041,72 @@ async function showDelivery(box) {
   }
   mode.onchange = input.oninput = update;
   update();
+}
+
+async function showLock(box) {
+  box.append(create("h3", "Auto-lock"));
+  let saved;
+  try {
+    saved = await api("keys/lock");
+  } catch {
+    box.append(create("p", "Reopen Settings to load auto-lock."));
+    return;
+  }
+  if (!box.isConnected) return;
+  const choice = create("select");
+  choice.setAttribute("aria-label", "Lock after inactivity");
+  for (const minutes of [5, 15, 30, 60, 240, 480])
+    choice.add(
+      new Option(
+        minutes < 60
+          ? minutes + " minutes"
+          : minutes / 60 + (minutes === 60 ? " hour" : " hours"),
+        minutes,
+      ),
+    );
+  choice.value = saved.minutes;
+  const status = create("p");
+  status.setAttribute("role", "status");
+  const save = button("Verify auto-lock change", commit, "primary");
+  const update = () => (save.disabled = Number(choice.value) === saved.minutes);
+  choice.onchange = () => {
+    status.textContent = "";
+    update();
+  };
+  update();
+  box.append(
+    create(
+      "p",
+      "Lock the mailbox after this long without activity. It always locks 12 hours after you unlock it. A change applies to every device from the next unlock.",
+    ),
+    choice,
+    save,
+    status,
+  );
+  async function commit() {
+    save.disabled = choice.disabled = true;
+    status.textContent = "Verify with the key you used to unlock this mailbox.";
+    try {
+      const result = await authorize(
+        {
+          action: "lock",
+          lock: { minutes: Number(choice.value), revision: saved.revision },
+        },
+        () => box.isConnected && modal.open && identity,
+      );
+      if (!result) return;
+      saved = result;
+      status.textContent = "Auto-lock saved. It applies from the next unlock.";
+    } catch (e) {
+      status.textContent =
+        e.name === "NotAllowedError"
+          ? "Verification cancelled. Your change was not saved."
+          : "Reopen Settings to check the latest auto-lock setting and try again.";
+    } finally {
+      choice.disabled = false;
+      update();
+    }
+  }
 }
 
 async function showKeys(box) {

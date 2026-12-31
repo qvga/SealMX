@@ -2,7 +2,7 @@ import https from "node:https";
 import http from "node:http";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 // Exclusively runs inside the disposable fixture directory created by test.sh.
@@ -243,6 +243,7 @@ try {
   assert.deepEqual(asyncErrors, []);
   await page.evaluate(() => window.releaseLogout());
   await page.getByText("Unlock with security key").waitFor();
+  assert.equal(await page.locator("#gate a").count(), 0);
   if (process.env.SEALMX_SHOTS) {
     await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))));
     await page.screenshot({ path: process.env.SEALMX_SHOTS + "/gate.png" });
@@ -268,6 +269,12 @@ try {
   assert.equal(await page.locator(".preview").count(), 1);
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
+  const section = (name) => page.getByRole("tab", { name, exact: true }).click();
+  const shot = async (name) => {
+    if (!process.env.SEALMX_SHOTS) return;
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))));
+    await page.screenshot({ path: process.env.SEALMX_SHOTS + "/" + name + ".png" });
+  };
   const begin = async (label) => {
     await click("Add security key");
     await page.getByLabel("Key name").fill(label);
@@ -276,7 +283,29 @@ try {
     await presence(first, false);
   };
   await click("Settings");
+  assert.deepEqual(await page.locator("#panel .legal a").allTextContents(), [
+    "Source on GitHub",
+    "Licenses",
+  ]);
   await page.getByText("Original key", { exact: false }).first().waitFor();
+  const lockAfter = page.getByLabel("Lock after inactivity");
+  assert.equal(await lockAfter.inputValue(), "15");
+  await lockAfter.selectOption("5");
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    for (const name of ["Incoming mail", "Notifications", "Appearance", "Shortcuts & about", "Security"]) {
+      await section(name);
+      assert.ok(await page.locator(".settings-pages").evaluate((n) => n.scrollWidth <= n.clientWidth));
+      await shot("settings-" + width + "-" + name.split(" ")[0].toLowerCase());
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // The unsaved choice survived the visits to other sections.
+  assert.equal(await lockAfter.inputValue(), "5");
+  await click("Verify auto-lock change");
+  await page.getByText("Auto-lock saved. It applies from the next unlock.").waitFor();
+  assert.equal(JSON.parse(readFileSync("lock.json")).minutes, 5);
+  await section("Notifications");
   const notify = page.getByLabel("Notify me of new mail");
   assert.equal(await notify.isChecked(), false);
   await notify.check();
@@ -299,6 +328,7 @@ with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
   const mode = page.getByLabel("Delivery mode");
   const approved = page.getByLabel("Approved addresses", { exact: true });
   const saveDelivery = page.getByRole("button", { name: "Verify and save" });
+  await section("Incoming mail");
   assert.equal(await mode.inputValue(), "all");
   await mode.selectOption("approved");
   assert.ok(await saveDelivery.isDisabled());
@@ -319,17 +349,21 @@ with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
   await page.reload();
   await page.locator("#enter").click();
   await click("Settings");
+  assert.equal(await lockAfter.inputValue(), "5");
+  await section("Notifications");
   assert.ok(await notify.isChecked());
   assert.equal(await page.getByText(/^Sender · npub1/).textContent(), sender);
   await notify.uncheck();
   await click("Verify Nostr changes");
   await page.getByText("Nostr notifications disabled.").waitFor();
+  await section("Incoming mail");
   assert.equal(await mode.inputValue(), "approved");
   await mode.selectOption("all");
   await saveDelivery.click();
   await page.getByText("Delivery settings saved.").waitFor();
   checkDelivery(250);
   console.log("Verified delivery changes, persistence and SMTP recipient checks passed");
+  await section("Security");
   await begin("Unsupported");
   const bad = await add(false);
   await click("Register new key");
@@ -396,6 +430,67 @@ with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
   console.log(
     "Legacy migration, unsupported PRF, three independent unlocks, rename and removal passed",
   );
+  // Two of three messages go to Trash. Emptying it must leave the third.
+  execFileSync("python3", ["-c", `
+import smtplib
+with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
+    for n in range(2):
+        client.sendmail("a@example.test",["test@mail.example.test"],b"Subject: Disposable %d\\r\\n\\r\\ntest\\r\\n" % n)
+`]);
+  await presence(first, true);
+  await page.clock.install();
+  await page.reload();
+  await page.locator("#enter").click();
+  await page.getByText("Disposable 0").waitFor();
+  for (const n of [0, 1]) {
+    await page.locator(".preview").filter({ hasText: "Disposable " + n }).click();
+    await page.locator("#source:enabled").waitFor();
+    await page.waitForFunction(() => !document.querySelector("#delete").disabled);
+    await page.locator("#delete").click();
+    await click("Move to Trash");
+    await page.locator("#modal").waitFor({ state: "hidden" });
+  }
+  const empty = page.getByRole("button", { name: "Empty Trash" });
+  assert.equal(await empty.isVisible(), false);
+  await page.locator('[data-folder="Trash"]').click();
+  await page.getByText("2 messages", { exact: true }).waitFor();
+  await shot("trash-1440");
+  await page.evaluate(() => {
+    const real = navigator.credentials.get.bind(navigator.credentials);
+    navigator.credentials.get = async () => {
+      navigator.credentials.get = real;
+      throw new DOMException("Cancelled", "NotAllowedError");
+    };
+  });
+  await empty.click();
+  await page.getByText("Verification cancelled. Nothing was deleted.").waitFor();
+  assert.equal(readdirSync("mail").length, 3);
+  await empty.click();
+  await page.getByText("Trash emptied").waitFor();
+  assert.equal(readdirSync("mail").length, 1);
+  assert.equal(await empty.isVisible(), false);
+  await page.locator('[data-folder="All mail"]').click();
+  await page.locator(".preview").filter({ hasText: "Pilot delivery" }).waitFor();
+  assert.equal(await page.locator(".preview").count(), 1);
+  console.log("Trash emptied with one verification, other mail kept");
+  // The saved limit is five minutes. Activity after four restarts the count.
+  const gate = page.getByText("Unlock with security key");
+  await page.mouse.move(300, 300);
+  const touched = page.waitForResponse("**/api/touch");
+  await page.clock.fastForward("04:00");
+  await page.mouse.move(310, 310);
+  assert.equal((await touched).status(), 200);
+  await page.clock.fastForward("04:00");
+  // Another tab reports activity.
+  await page.evaluate(() => new Promise((done) => {
+    new BroadcastChannel("sealmx-activity").onmessage = done;
+    new BroadcastChannel("sealmx-activity").postMessage(null);
+  }));
+  await page.clock.fastForward("04:00");
+  assert.equal(await gate.isVisible(), false);
+  await page.clock.fastForward("01:10");
+  await gate.waitFor();
+  console.log("Auto-lock follows activity and the saved limit");
   console.log("Registration, reload, login, Wasm, MIME and lock passed");
 } catch (e) {
   console.error(

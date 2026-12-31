@@ -17,6 +17,9 @@ type stateUpdate struct{ Version, Blob, Name string }
 
 const statePath = "mailbox.age"
 
+// Delivery stops at this many stored archives.
+const archiveLimit = 20000
+
 func loadPreferences(w http.ResponseWriter) ([]byte, string) {
 	data, err := os.ReadFile(statePath)
 	if err != nil && !os.IsNotExist(err) {
@@ -50,37 +53,16 @@ func writePreferences(w http.ResponseWriter, update stateUpdate) {
 			deny(w)
 			return
 		}
-		// Share the SMTP quota guard. A concurrent delivery can finish before retry.
-		select {
-		case busy <- struct{}{}:
-			defer func() { <-busy }()
-		default:
-			http.Error(w, "Mailbox busy", 503)
-			return
-		}
-		dir, err := os.Open("mail")
-		if err != nil {
-			http.Error(w, "Unavailable", 503)
-			return
-		}
-		defer dir.Close()
-		path := "mail/" + update.Name
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() {
+		left, missing, ok := removeArchives(w, []string{update.Name})
+		switch {
+		case !ok:
+		case missing > 0:
 			http.Error(w, "Not found", 404)
-			return
-		}
-		if os.Remove(path) != nil {
+		case len(left) > 0:
 			http.Error(w, "Unable to delete", 503)
-			return
+		default:
+			respond(w, true)
 		}
-		count--
-		usage -= info.Size()
-		if dir.Sync() != nil {
-			http.Error(w, "Deletion uncertain", 503)
-			return
-		}
-		respond(w, true)
 		return
 	}
 	b, e := base64.StdEncoding.DecodeString(update.Blob)
@@ -94,4 +76,60 @@ func writePreferences(w http.ResponseWriter, update stateUpdate) {
 	}
 	hash := sha256.Sum256(b)
 	respond(w, hex.EncodeToString(hash[:]))
+}
+
+// Caller holds the app lock and has verified the named archives. The revision
+// check keeps a message restored on another device out of a stale list.
+func emptyTrash(w http.ResponseWriter, version string, names []string) {
+	data, revision := loadPreferences(w)
+	if revision == "" {
+		return
+	}
+	if len(data) == 0 || version != revision {
+		http.Error(w, "Mailbox changed", 409)
+		return
+	}
+	// An archive that is already gone needs no further action.
+	if left, _, ok := removeArchives(w, names); ok {
+		respond(w, map[string][]string{"left": left})
+	}
+}
+
+// Reports archives that remain and the number already gone. When ok is false
+// the error response has been written.
+func removeArchives(w http.ResponseWriter, names []string) (left []string, missing int, ok bool) {
+	// Share the SMTP quota guard. A concurrent delivery can finish before retry.
+	select {
+	case busy <- struct{}{}:
+		defer func() { <-busy }()
+	default:
+		http.Error(w, "Mailbox busy", 503)
+		return
+	}
+	dir, err := os.Open("mail")
+	if err != nil {
+		http.Error(w, "Unavailable", 503)
+		return
+	}
+	defer dir.Close()
+	left = []string{}
+	for _, name := range names {
+		path := "mail/" + name
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			missing++
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() || os.Remove(path) != nil {
+			left = append(left, name)
+			continue
+		}
+		count--
+		usage -= info.Size()
+	}
+	if dir.Sync() != nil {
+		http.Error(w, "Deletion uncertain", 503)
+		return
+	}
+	return left, missing, true
 }

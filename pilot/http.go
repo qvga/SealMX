@@ -60,6 +60,8 @@ type flow struct {
 	active    string
 	change    *change
 	expires   time.Time
+	limit     time.Time
+	idle      time.Duration
 	phase     string
 	owner     owner
 	challenge *wa.SessionData
@@ -69,6 +71,7 @@ type app struct {
 	alerts   atomic.Pointer[alertConfig]
 	jobs     chan alertJob
 	delivery atomic.Pointer[deliveryPolicy]
+	lock     lockPolicy
 	auth     *wa.WebAuthn
 	owner    owner
 	proof    string
@@ -92,6 +95,11 @@ func newApp() *app {
 		log.Fatal("unable to load delivery policy")
 	}
 	a.delivery.Store(policy)
+	lock, err := loadLock()
+	if err != nil {
+		log.Fatal("unable to load auto-lock policy")
+	}
+	a.lock = *lock
 	a.startAlerts()
 	raw, err := os.ReadFile("owner.json")
 	if err == nil {
@@ -125,7 +133,12 @@ func respond(w http.ResponseWriter, v any) {
 func (a *app) issue(w http.ResponseWriter, f *flow) {
 	id := random()
 	a.flows[id] = f
-	http.SetCookie(w, &http.Cookie{Name: cookie, Value: id, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: f.expires})
+	// Activity can renew an open session, so its cookie lasts until the hard limit.
+	until := f.expires
+	if !f.limit.IsZero() {
+		until = f.limit
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: id, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: until})
 }
 func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
@@ -170,7 +183,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	size := int64(32768)
-	if p == "/api/save" {
+	// A key change can name every archive in Trash.
+	if p == "/api/save" || p == "/api/keys/start" {
 		// Avoid buffering large unauthenticated requests. Check again after
 		// reading so logout or revocation during upload takes effect.
 		c, err := r.Cookie(cookie)
@@ -206,6 +220,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for k, f := range a.flows {
 		if !now.Before(f.expires) {
 			delete(a.flows, k)
+		} else if f.change != nil && !now.Before(f.change.expires) {
+			// An abandoned change can hold a long list of archive names.
+			f.change = nil
 		}
 	}
 	var id string
@@ -255,6 +272,13 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch p {
 	case "/api/state":
 		respond(w, map[string]any{"recipient": os.Getenv("MAILBOX"), "setup": a.locked})
+	case "/api/touch":
+		if f == nil || f.phase != "open" {
+			deny(w)
+			return
+		}
+		f.renew(now)
+		respond(w, map[string]int{"idle": int(f.idle.Seconds()), "remaining": int(f.limit.Sub(now).Seconds())})
 	case "/api/logout":
 		delete(a.flows, id)
 		http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
@@ -333,7 +357,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.owner = updated
-		a.issue(w, &flow{expires: now.Add(15 * time.Minute), phase: "open", active: slot{Key: *key}.id()})
+		a.issue(w, openSession(slot{Key: *key}.id(), a.lock.Minutes, now))
 		respond(w, wrap)
 	case "/api/activate":
 		var wrap string

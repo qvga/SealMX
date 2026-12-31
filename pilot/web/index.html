@@ -34,10 +34,6 @@
           Unlock with security key
         </button>
         <div class="secure" data-icon="shield">Local decryption</div>
-        <div class="legal">
-          <a href="https://github.com/qvga/SealMX">Source on GitHub</a
-          ><a href="/notices.txt" target="_blank" rel="noopener">Licenses</a>
-        </div>
       </section>
       <div id="status" role="status"></div>
       <section id="inbox" hidden>
@@ -66,6 +62,12 @@
               aria-label="Refresh"
               title="Refresh"
             ></button>
+          </div>
+          <div id="trashBar" hidden>
+            <span id="trashCount"></span>
+            <button id="emptyTrash" class="danger" data-icon="trash">
+              Empty Trash
+            </button>
           </div>
           <div id="list"></div>
           <button hidden id="more">Load more</button>
@@ -131,5 +133,11 @@
       </div>
       <div id="panel"></div>
     </dialog>
+    <template id="legal">
+      <div class="legal">
+        <a href="https://github.com/qvga/SealMX">Source on GitHub</a
+        ><a href="/notices.txt" target="_blank" rel="noopener">Licenses</a>
+      </div>
+    </template>
   </body>
 </html>
