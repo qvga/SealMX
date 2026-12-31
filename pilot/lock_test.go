@@ -18,7 +18,7 @@ func TestLockPolicy(t *testing.T) {
 	if err != nil || initial.Minutes != 15 {
 		t.Fatal("missing policy must lock after 15 minutes")
 	}
-	for _, minutes := range []int{-5, 0, 1, 14, 481, 100000} {
+	for _, minutes := range []int{-5, 0, 1, 14, 21, 30, 100000} {
 		if (&change{Action: "lock", Lock: &lockPolicy{minutes, "initial"}}).valid(owner{}, "") {
 			t.Fatalf("accepted %d minutes", minutes)
 		}
@@ -35,10 +35,10 @@ func TestLockPolicy(t *testing.T) {
 			t.Fatalf("wanted %d got %d", want, out.Code)
 		}
 	}
-	save(lockPolicy{240, "initial"}, 200)
+	save(lockPolicy{20, "initial"}, 200)
 	save(lockPolicy{5, "initial"}, 409)
 	reloaded, err := loadLock()
-	if err != nil || reloaded.Minutes != 240 || *reloaded != a.lock {
+	if err != nil || reloaded.Minutes != 20 || *reloaded != a.lock {
 		t.Fatal("policy was not saved")
 	}
 	if err := os.WriteFile(lockFile, []byte(`{"minutes":99999,"revision":"x"}`), 0600); err != nil {
@@ -61,6 +61,9 @@ func TestSessionRenewal(t *testing.T) {
 		a.ServeHTTP(w, r)
 		return w.Code
 	}
+	if sessionLimit != 20*time.Minute {
+		t.Fatal("a session must end 20 minutes after unlock")
+	}
 	started := now.Add(-4 * time.Minute)
 	f := openSession("key", 5, started)
 	before := f.expires
@@ -74,7 +77,7 @@ func TestSessionRenewal(t *testing.T) {
 	if call(f, "touch") != 200 || f.expires.Before(now.Add(6*time.Minute)) {
 		t.Fatal("activity did not renew the session")
 	}
-	old := openSession("key", 480, now.Add(-sessionLimit+time.Minute))
+	old := openSession("key", 20, now.Add(-sessionLimit+time.Minute))
 	old.renew(now.Add(-time.Second))
 	if call(old, "touch") != 200 || !old.expires.Equal(old.limit) {
 		t.Fatal("activity extended the session beyond its limit")

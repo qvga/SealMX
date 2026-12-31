@@ -12,7 +12,7 @@ Rename and Remove also require current-key verification. Labels and timestamps a
 
 ## Settings → Auto-lock
 
-Open the Security section and choose how long the mailbox stays open without activity: 5, 15 or 30 minutes, or 1, 4 or 8 hours. Choose **Verify auto-lock change** and use the current security key. The setting applies to every device from the next unlock. The mailbox always locks 12 hours after unlock. See [Security](SECURITY.md#auto-lock) before choosing a long period.
+Open the Security section and choose how long the mailbox stays open without activity: 5, 10, 15 or 20 minutes. Choose **Verify auto-lock change** and use the current security key. The setting applies to every device from the next unlock. The mailbox always locks 20 minutes after unlock, even while in use. See [Security](SECURITY.md#auto-lock).
 
 ## Settings → Incoming mail
 

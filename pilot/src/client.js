@@ -1055,15 +1055,8 @@ async function showLock(box) {
   if (!box.isConnected) return;
   const choice = create("select");
   choice.setAttribute("aria-label", "Lock after inactivity");
-  for (const minutes of [5, 15, 30, 60, 240, 480])
-    choice.add(
-      new Option(
-        minutes < 60
-          ? minutes + " minutes"
-          : minutes / 60 + (minutes === 60 ? " hour" : " hours"),
-        minutes,
-      ),
-    );
+  for (const minutes of [5, 10, 15, 20])
+    choice.add(new Option(minutes + " minutes", minutes));
   choice.value = saved.minutes;
   const status = create("p");
   status.setAttribute("role", "status");
@@ -1077,7 +1070,7 @@ async function showLock(box) {
   box.append(
     create(
       "p",
-      "Lock the mailbox after this long without activity. It always locks 12 hours after you unlock it. A change applies to every device from the next unlock.",
+      "Lock the mailbox after this long without activity. It always locks 20 minutes after you unlock it, even while in use. A change applies to every device from the next unlock.",
     ),
     choice,
     save,

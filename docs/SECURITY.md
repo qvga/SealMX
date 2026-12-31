@@ -12,9 +12,9 @@ The WebAuthn RP ID, SMTP domain and expected HTTPS host use SEALMX_DOMAIN. Chang
 
 ## Auto-lock
 
-The browser locks after 5, 15 or 30 minutes, or 1, 4 or 8 hours without pointer, keyboard, wheel or touch input. The default is 15 minutes. It compares wall-clock times, so an idle mailbox also locks after the device wakes. The browser reports activity at most every 30 seconds. Open tabs in the same browser share activity. The server expires the session within two minutes after the idle limit. Other requests do not renew it. Every session ends 12 hours after unlock.
+The browser locks after 5, 10, 15 or 20 minutes without pointer, keyboard, wheel or touch input. The default is 15 minutes. It compares wall-clock times, so an idle mailbox also locks after the device wakes. The browser reports activity at most every 30 seconds. Open tabs in the same browser share activity. The server expires an idle session within two minutes after the idle limit, and never later than 20 minutes after unlock. Other requests do not renew it. Every session ends 20 minutes after unlock, regardless of activity.
 
-A longer limit gives a stolen cookie or an unattended device more time to read ciphertext or an open mailbox. A stolen cookie can report activity until the 12-hour limit. Before this setting existed, sessions ended after 15 minutes. Changing the setting requires a fresh assertion, applies from the next unlock and does not shorten open sessions. The server stores it in lock.json. A missing file means 15 minutes. An invalid file blocks startup.
+A stolen cookie can report activity, but only until the 20-minute limit. Changing the setting requires a fresh assertion, applies from the next unlock and does not shorten open sessions. The server stores it in lock.json. A missing file means 15 minutes. An invalid file blocks startup.
 
 ## Receipt authentication
 

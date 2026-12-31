@@ -13,12 +13,12 @@ import (
 const (
 	lockFile = "lock.json"
 	// No amount of activity keeps a session open beyond this limit.
-	sessionLimit = 12 * time.Hour
+	sessionLimit = 20 * time.Minute
 	// Covers the delay between activity and the browser reporting it.
 	lockGrace = time.Minute
 )
 
-var lockChoices = []int{5, 15, 30, 60, 240, 480}
+var lockChoices = []int{5, 10, 15, 20}
 
 // Minutes without activity before the mailbox locks. Applies from the next unlock.
 type lockPolicy struct {

@@ -490,7 +490,17 @@ with smtplib.SMTP("127.0.0.1",2525,timeout=5) as client:
   assert.equal(await gate.isVisible(), false);
   await page.clock.fastForward("01:10");
   await gate.waitFor();
-  console.log("Auto-lock follows activity and the saved limit");
+  // Constant activity cannot extend the session beyond 20 minutes.
+  await page.locator("#enter").click();
+  await page.locator(".preview").first().waitFor();
+  for (let n = 0; n < 5; n++) {
+    await page.clock.fastForward("03:45");
+    await page.mouse.move(300 + n, 320);
+  }
+  assert.equal(await gate.isVisible(), false);
+  await page.clock.fastForward("01:20");
+  await gate.waitFor();
+  console.log("Auto-lock follows activity, the saved limit and the 20-minute cap");
   console.log("Registration, reload, login, Wasm, MIME and lock passed");
 } catch (e) {
   console.error(
