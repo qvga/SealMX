@@ -27,7 +27,7 @@ pub fn check(size : Int32) -> Int32 {
       render(-2)
       return -2
     }
-    TooBig(..) => {
+    Exceeded(..) => {
       render(-3)
       return -3
     }

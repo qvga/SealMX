@@ -2,6 +2,8 @@
 
 See [reproduction](TESTING.md) and [decisions](adr/0001-feasibility.md). Tests used Linux x86-64, MoonBit 0.1.20261126 (ccd306a), moonc v1.0.0-rc1+3c0520448, async 0.22.11, Moonmail 0.2.2, Moonseal 0.2.2, Moonseed 0.2.2, Mooncrypt 0.5.3 and Moonzip 0.5.0. Reference tools were age 1.2.1, Zstandard 1.5.7 and OpenSSL CLI 4.1.0. Chrome 159.0.8154.58 ran Wasm-GC. Node 24.22.1 hosted Playwright Core 1.66.0, esbuild 0.28.2, age-encryption 0.3.1 and SimpleWebAuthn server 14.2.0. Direct dependencies are recorded in moon.mod and package.json. Compiler version is documented, not automatically installed.
 
+The probes were repeated on 2026-12-31 with Moonmail 0.5.1, Moonseal 0.4.1, Moonseed 0.4.0, Moonzip 0.9.1, Mooncrypt 0.9.1, Playwright Core 1.66.1, age-encryption 0.4.0 and SimpleWebAuthn server 14.2.1. The results below still hold. Moonzip now names the oversize error Exceeded. Version 0.9.1 still computes CRC32 for the Zstandard content checksum, at line 243 of src/zstd/zstd.mbt.
+
 ## A · Native
 
 The loopback HTTP listener served 16 requests with eight client workers and exited after timed cancellation. The native SMTP fixture performed TLS, file reads for certificates and ciphertext writes. A local strace of the native sealing path observed Linux getrandom calls. Moonseed system delegates to core env.rand and fails if unavailable. The Linux durability adapter handles short writes, exclusive publication and directory synchronization. Process termination and injected errors passed. Signal-driven drain, power loss, real quota exhaustion and the 1 GB budget remain untested. The owner waived the ARM64 run.

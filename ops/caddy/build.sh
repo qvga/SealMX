@@ -21,5 +21,5 @@ cp caddy.sum "$work/src/go.sum"
 out=$PWD/caddy
 cd "$work/src"
 go mod verify
-go build -mod=readonly -trimpath -ldflags '-X github.com/caddyserver/caddy/v2.CustomVersion=v2.11.9+sealmx.1' -o "$out" ./cmd/caddy
+go build -mod=readonly -trimpath -ldflags '-X github.com/caddyserver/caddy/v2.CustomVersion=v2.11.9+sealmx.2' -o "$out" ./cmd/caddy
 go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -mode=binary "$out"

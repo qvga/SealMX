@@ -83,3 +83,9 @@ export function evidence(m) {
   }
   return { tags: tags.slice(0, 3), rows };
 }
+
+// The parser returns no address when readers could disagree about which one a
+// From header names. The raw text is then shown as the display name.
+export function senderAddress(from) {
+  return from?.address || (from?.name ? "Unclear sender address" : "Unknown sender");
+}

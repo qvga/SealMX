@@ -1,4 +1,4 @@
-import { mimeEvidence } from "./evidence.js";
+import { mimeEvidence, senderAddress } from "./evidence.js";
 import { checkFrame, checkTar } from "./format.js";
 import { Decompress } from "fzstd";
 import PostalMime from "postal-mime";
@@ -80,7 +80,7 @@ self.onmessage = async ({ data: { identity, cipher, name, summary } }) => {
           .join(", ");
       Object.assign(message, {
         subject: (m.subject || "(No subject)").slice(0, 2000),
-        from: m.from?.address || "Unknown sender",
+        from: senderAddress(m.from),
         display: m.from?.name?.slice(0, 200),
         visibleTo: addresses(m.to),
         cc: addresses(m.cc),

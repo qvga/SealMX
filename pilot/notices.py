@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 root = Path(__file__).resolve().parents[1]
@@ -27,8 +28,14 @@ for module in sorted(set(modules.splitlines())):
         name, version, path = module.split(" ", 2)
         notice(name + " " + version, Path(path))
 notice("MoonBit core", Path(os.environ.get("MOON_HOME",Path.home()/".moon"))/"lib/core")
-for name in ("moonzip", "mooncrypt"):
-    notice("moonbitstack/"+name,root/".mooncakes/moonbitstack"/name)
+# The build plan names every package that can reach the Wasm reader.
+plan = subprocess.check_output(
+    ["moon", "build", "pilot/reader", "--target", "wasm-gc", "--release", "--dry-run"], cwd=root, text=True)
+mooncakes = sorted(set(re.findall(r"\.mooncakes/([\w-]+/[\w-]+)/", plan)))
+if "moonbitstack/moonzip" not in mooncakes:
+    raise RuntimeError("Unable to list the MoonBit packages in the reader")
+for name in mooncakes:
+    notice(name, root/".mooncakes"/name)
 lock = json.loads((root/"package-lock.json").read_text())["packages"]
 for path, meta in sorted(lock.items()):
     if path.startswith(("node_modules/@noble/", "node_modules/@scure/")) or path in {

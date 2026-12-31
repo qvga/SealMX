@@ -22,6 +22,10 @@ The Rust helper uses mail-auth with the system resolver. DNS queries expose look
 
 Up to two concurrent helpers run outside the publication lock. DNS verification has four seconds and the parent enforces five seconds for the entire process. Oversize headers (128 KiB limit) or a missing header separator leave the report unchecked. Unavailable helpers, timeouts, excess concurrency or reports larger than 16 KiB yield a temporary error. The browser never queries sender domains when opening mail.
 
+The upgrade to mail-auth 0.17.7 on 2026-12-31 made verification of new mail stricter. SPF gives a permanent error at the third lookup without records. DKIM gives a permanent error when the key record excludes email or the signature's hash. Duplicate DMARC records count as no policy. Invalid DMARC policy tags no longer give a permanent error. They count as policy none or as no DMARC record. A From header with a rejected mailbox gives no DMARC domain. Stored reports keep their original results.
+
+When a From header can be read as naming more than one address, the browser shows its raw text with "Unclear sender address" instead of choosing one.
+
 ## Abuse limits and known gaps
 
 SMTP connection limits and the login rate limit count an IPv4 address or an IPv6 /64 as one peer. A provider that sends from several addresses in one /64 shares four connections. The login limit trusts the last X-Forwarded-For entry, so the proxy must overwrite client-supplied values and the upstream must stay private. Nostr relay connections refuse private, shared, documentation, reserved and IPv4-embedding IPv6 destinations after DNS resolution. A NAT64-only host cannot reach relays.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { evidence, mimeEvidence } from "./src/evidence.js";
+import { evidence, mimeEvidence, senderAddress } from "./src/evidence.js";
 const old = {
   size: 1025, recipientCount: 2, ip: "2001:db8::1", digest: "abc",
   ...mimeEvidence([
@@ -53,3 +53,6 @@ for (const [type, expected] of [
 ]) {
   assert.equal(mimeEvidence([{key:"content-type", value:type}]).wrapper, expected);
 }
+assert.equal(senderAddress({ address: "a@b.test", name: "A" }), "a@b.test");
+assert.equal(senderAddress({ address: "", name: "x@a.test via List <list@b.test>" }), "Unclear sender address");
+assert.equal(senderAddress(undefined), "Unknown sender");
